@@ -5,7 +5,8 @@ import '../services/api.dart';
 import 'admin_screen.dart';
 import 'notifications_admin_screen.dart';
 import 'signup_requests_screen.dart';
-/// Everything admin-related: creating groups and users, sign-up requests and notifications (system admin) and
+import 'sources_screen.dart';
+/// Everything admin-related: creating groups and users, sign-up requests, notifications and shared sources (system admin) and
 /// managing the members of each group the user administers.
 class AdminMenuScreen extends StatefulWidget {
   final Api api;
@@ -52,6 +53,8 @@ class _AdminMenuScreenState extends State<AdminMenuScreen> {
               icon: const Icon(Icons.how_to_reg), label: Text(context.tr('signupRequests'))),
             OutlinedButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => NotificationsAdminScreen(api: widget.api))),
               icon: const Icon(Icons.campaign_outlined), label: Text(context.tr('notifications'))),
+            OutlinedButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SharedSourcesScreen(api: widget.api))),
+              icon: const Icon(Icons.cloud_outlined), label: Text(context.tr('sharedSources'))),
           ]),
           const SizedBox(height: 16),
         ],

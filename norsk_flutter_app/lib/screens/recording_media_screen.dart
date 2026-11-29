@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -5,22 +6,25 @@ import '../l10n/l10n.dart';
 import '../models/entities.dart';
 import '../services/api.dart';
 import '../services/audio_cache.dart';
-import '../services/drive_auth.dart';
-import '../services/drive_import.dart';
-import '../services/google_drive.dart';
+import '../services/media_library.dart';
 import '../services/media_store.dart';
 import '../services/offline_chapters.dart';
 import '../services/recording_texts.dart';
 import '../services/settings.dart';
-import 'drive_picker_screen.dart';
+import '../services/sources/sources.dart';
+import '../widgets/source_selector.dart';
 import 'media_list_screen.dart';
 
 /// Where a recording's texts and timings come from.
 enum TextsSource { manual, ai }
 
 /// Creates a recording in [group], or, when [recording] is given, adds (or replaces) its audio in one
-/// more language. Nothing is uploaded: the audio is an audio or video file the user saved through Media
-/// on their Google Drive.
+/// more language. Nothing is uploaded: the audio is an audio or video file saved through Media in
+/// [source], the group's shared source (by default its first one).
+///
+/// Without a group, the recording is the user's own (see OwnLibraryScreen), made only from a texts file:
+/// for Local it is saved only on this device; for a private source its JSON is saved there as
+/// `records/<id>.json` (pointing at the media in the same source) and a copy on this device.
 ///
 /// A new recording starts with that media, then a name and where its texts and timings come from:
 /// - a file: LanguageTutor's JSON or ODT export (its link to the audio is ignored), or JSON, SRT or
@@ -28,16 +32,19 @@ enum TextsSource { manual, ai }
 ///   share limit) and saved on this device too;
 /// - AI, when the user's role and the group's quotas allow it: the server transcribes the media in the
 ///   chosen language and translates it into the chosen languages; it is queued, and shared once done.
-/// A shared media file is made readable by anyone with the link, so the group (and our server) can play it.
+/// The group's members and our server read a shared source's files through our server.
 class RecordingMediaScreen extends StatefulWidget {
-  final Api api; final StudyGroup group; final Recording? recording;
-  const RecordingMediaScreen({super.key, required this.api, required this.group, this.recording});
+  final Api api; final StudyGroup? group; final Recording? recording; final FileSource? source;
+  const RecordingMediaScreen({super.key, required this.api, this.group, this.recording, this.source})
+    : assert(group != null || source != null), assert(group != null || recording == null);
   @override State<RecordingMediaScreen> createState() => _RecordingMediaScreenState();
 }
 
 class _RecordingMediaScreenState extends State<RecordingMediaScreen> {
-  final drive = GoogleDrive();
   final name = TextEditingController();
+  /// Where the media is chosen from (null while a group's shared sources are loaded, or when it has none).
+  FileSource? mediaSource;
+  bool sourceLoaded = false;
   late final store = OfflineChapters(widget.api, recordings: true);
   /// The language spoken in the media.
   late String language;
@@ -59,7 +66,10 @@ class _RecordingMediaScreenState extends State<RecordingMediaScreen> {
   double? saving;
 
   bool get isNew => widget.recording == null;
-  bool get aiAllowed => widget.group.mayUseAi && (allowance?.enabled ?? allowanceLoaded);
+  StudyGroup? get group => widget.group;
+  /// The user's own recording (Local or a private source), with no group.
+  bool get own => group == null;
+  bool get aiAllowed => group != null && group!.mayUseAi && (allowance?.enabled ?? allowanceLoaded);
   /// Unknown (no connection): let the server decide.
   bool get shareAllowed => shareAllowance?.enabled ?? true;
 
@@ -71,47 +81,55 @@ class _RecordingMediaScreenState extends State<RecordingMediaScreen> {
     language = !existing.contains(preferred) ? preferred
       : languageNames.keys.firstWhere((c) => !existing.contains(c), orElse: () => preferred);
     translations = {...AppSettings.instance.textLanguages}..remove(language);
-    if (widget.group.mayUseAi) { _loadAllowance(); } else { allowanceLoaded = true; }
-    if (isNew) _loadShareAllowance();
+    if (group?.mayUseAi == true) { _loadAllowance(); } else { allowanceLoaded = true; }
+    if (isNew && !own) _loadShareAllowance();
+    _loadSource();
+  }
+
+  Future<void> _loadSource() async {
+    var s = widget.source;
+    if (s == null) {
+      if (Sources.instance.sharedFor(group!.id).isEmpty) await Sources.instance.refresh(widget.api);
+      s = Sources.instance.sharedFor(group!.id).firstOrNull;
+    }
+    if (mounted) setState(() { mediaSource = s; sourceLoaded = true; });
   }
 
   @override void dispose() { name.dispose(); super.dispose(); }
 
   Future<void> _loadAllowance() async {
     AiAllowance? result;
-    try { result = await widget.api.aiAllowance(widget.group.id); } catch (_) {}
+    try { result = await widget.api.aiAllowance(group!.id); } catch (_) {}
     if (!mounted) return;
     setState(() { allowance = result; allowanceLoaded = true; });
   }
 
   Future<void> _loadShareAllowance() async {
     ShareAllowance? result;
-    try { result = await widget.api.shareAllowance(widget.group.id); } catch (_) {}
+    try { result = await widget.api.shareAllowance(group!.id); } catch (_) {}
     if (mounted) setState(() => shareAllowance = result);
   }
 
   void showError(Object e) {
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e is DriveException ? e.message : readableError(e))));
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_message(e))));
   }
+  static String _message(Object e) => e is SourceException ? e.message : readableError(e);
   void showMessage(String key, [Map<String, Object?> args = const {}]) {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr(key, args))));
   }
 
   Future<void> chooseMedia(MediaKind kind) async {
-    if (!DriveAuth.instance.configured) { showError(trNow('driveNotConfigured')); return; }
-    final file = await Navigator.push<DriveFile>(context, MaterialPageRoute(builder: (_) => MediaListScreen(
-      drive: drive, kind: kind, picking: true, pickLabel: 'mediaChoose', pickIcon: Icons.check_circle_outline)));
-    if (file == null || !mounted) return;
+    final source = mediaSource;
+    if (source == null) return;
+    final item = await Navigator.push<MediaItem>(context, MaterialPageRoute(builder: (_) => MediaListScreen(
+      library: MediaLibrary(source), kind: kind, picking: true, pickLabel: 'mediaChoose', pickIcon: Icons.check_circle_outline)));
+    if (item == null || !mounted) return;
+    // The server knows a shared source by its own id.
+    final sourceId = source is SharedSource ? source.shared.id : source.id;
     setState(() {
-      media = RecordingMedia(file.id, file.name, kind == MediaKind.video ? 'video' : 'audio',
-        file.mimeType.isEmpty ? null : file.mimeType, file.size);
-      if (name.text.trim().isEmpty) name.text = _withoutExtension(file.name);
+      media = RecordingMedia(sourceId, item.key, item.fileName, kind == MediaKind.video ? 'video' : 'audio', item.mimeType, item.size);
+      if (name.text.trim().isEmpty) name.text = item.name;
     });
-  }
-
-  static String _withoutExtension(String fileName) {
-    final dot = fileName.lastIndexOf('.');
-    return dot > 0 ? fileName.substring(0, dot) : fileName;
   }
 
   void _readTexts() {
@@ -143,47 +161,37 @@ class _RecordingMediaScreenState extends State<RecordingMediaScreen> {
     _useTextsFile(file.name, file.bytes!);
   }
 
-  Future<void> chooseTextsFromDrive() async {
-    final chosen = await pickFromDrive(context, const ImportTarget(recordingTextsExtensions), drive: drive);
-    if (chosen.isEmpty || !mounted) return;
-    setState(() => busy = true);
-    try {
-      final pick = chosen.single;
-      final file = await DriveImporter(drive).fetch(pick.file, pick.plan);
-      _useTextsFile(file.name, file.bytes);
-    } catch (e) { showError(e); }
-    finally { if (mounted) setState(() => busy = false); }
-  }
-
   bool get hasBasics => !busy && media != null && (!isNew || name.text.trim().isNotEmpty);
   bool get canUseFile => hasBasics && source == TextsSource.manual && texts != null;
   bool get canSendToAi => hasBasics && source == TextsSource.ai && aiAllowed;
 
-  /// The media on Google Drive, fetched for saving on this device.
-  Future<Recording> _saveLocally(Recording recording, RecordingMedia chosen) => store.saveOwn(recording,
-    (v) { if (mounted) setState(() => saving = v); },
-    native: (language, path, progress) async {
-      await drive.downloadToFile(chosen.driveId, path, onProgress: (received, total) { if (total > 0) progress(received / total); });
-      return AudioCache.extensionFor(chosen.mimeType, chosen.name);
-    },
-    web: (language, progress) async {
-      final bytes = await drive.downloadBytes(chosen.driveId, onProgress: (received, total) { if (total > 0) progress(received / total); });
-      return (bytes, chosen.mimeType ?? 'audio/mpeg');
-    });
+  /// The media, fetched from its source for saving on this device.
+  Future<Recording> _saveLocally(Recording recording, RecordingMedia chosen) => saveRecordingLocally(store, mediaSource!, recording,
+    chosen.sourceKey, chosen.mimeType, chosen.name, (v) { if (mounted) setState(() => saving = v); });
 
-  /// "Save only locally": the recording exists only on this device.
+  /// A recording made here from [t] and the chosen media: kept on this device (or in a private source).
+  Recording _ownRecording(RecordingTexts t, RecordingMedia chosen, String idPrefix, String source) {
+    final now = DateTime.now().toUtc().toIso8601String();
+    final user = widget.api.user;
+    return Recording('$idPrefix-${DateTime.now().microsecondsSinceEpoch}', group?.id ?? '', name.text.trim(),
+      {language: RecordingAudio('ready', now, 0, null, t.startMs, t.filledEnds(_noEndMs(t)), null, null, chosen.sourceKey)},
+      t.sentences, null, RecordingInfo(uploaderId: user?.id, author: user?.email.split('@').first, createdAt: now, source: source));
+  }
+
+  /// "Save only locally": the recording exists only on this device. For a private source, it is also
+  /// saved there (`records/<id>.json`), so other devices with that source can download it.
   Future<void> saveOnlyLocally() async {
-    final chosen = media, t = texts;
-    if (!canUseFile || chosen == null || t == null) return;
+    final chosen = media, t = texts, source = mediaSource;
+    if (!canUseFile || chosen == null || t == null || source == null) return;
     setState(() { busy = true; saving = 0; });
     try {
-      final now = DateTime.now().toUtc().toIso8601String();
-      final user = widget.api.user;
-      final recording = Recording('local-${DateTime.now().microsecondsSinceEpoch}', widget.group.id, name.text.trim(),
-        {language: RecordingAudio('ready', now, 0, null, t.startMs, t.filledEnds(_noEndMs(t)))}, t.sentences, null,
-        RecordingInfo(uploaderId: user?.id, author: user?.email.split('@').first, createdAt: now, source: 'local'));
+      final private = own && source.type == SourceType.private;
+      final recording = _ownRecording(t, chosen, private ? 'own' : 'local', private ? 'private' : 'local');
+      if (private) {
+        await source.writeBytes(ownRecordingKey(recording.id), utf8.encode(jsonEncode(recording.toJson())), 'application/json');
+      }
       await _saveLocally(recording, chosen);
-      showMessage('recordingSavedLocally');
+      showMessage(private ? 'recordingSavedToSource' : 'recordingSavedLocally', {'name': source.name});
       if (mounted) Navigator.pop(context, true);
     } catch (e) { showError(e); }
     finally { if (mounted) setState(() { busy = false; saving = null; }); }
@@ -199,9 +207,7 @@ class _RecordingMediaScreenState extends State<RecordingMediaScreen> {
     setState(() => busy = true);
     String? id;
     try {
-      // The group's members (and our server) read the file through its link.
-      await drive.shareWithAnyone(chosen.driveId);
-      id = await widget.api.createRecording(widget.group.id, name.text.trim(), language, chosen, t);
+      id = await widget.api.createRecording(group!.id, name.text.trim(), language, chosen, t);
       setState(() => saving = 0);
       await _saveLocally(await widget.api.recording(id), chosen);
       showMessage('recordingShared');
@@ -209,7 +215,7 @@ class _RecordingMediaScreenState extends State<RecordingMediaScreen> {
     } catch (e) {
       if (id == null) { showError(e); }
       else {
-        showMessage('sharedNotSavedLocally', {'error': e is DriveException ? e.message : readableError(e)});
+        showMessage('sharedNotSavedLocally', {'error': _message(e)});
         if (mounted) Navigator.pop(context, true);
       }
     }
@@ -222,8 +228,7 @@ class _RecordingMediaScreenState extends State<RecordingMediaScreen> {
     if (!canSendToAi || chosen == null) return;
     setState(() => busy = true);
     try {
-      await drive.shareWithAnyone(chosen.driveId);
-      await widget.api.createRecording(widget.group.id, name.text.trim(), language, chosen, null,
+      await widget.api.createRecording(group!.id, name.text.trim(), language, chosen, null,
         translations: orderedLanguages(translations.where((l) => l != language)));
       showMessage('recordingQueued');
       if (mounted) Navigator.pop(context, true);
@@ -238,7 +243,6 @@ class _RecordingMediaScreenState extends State<RecordingMediaScreen> {
     if (chosen == null || recording == null || !(source == TextsSource.ai ? canSendToAi : canUseFile)) return;
     setState(() => busy = true);
     try {
-      await drive.shareWithAnyone(chosen.driveId);
       await widget.api.setRecordingAudio(recording.id, language, chosen, ownTexts);
       showMessage(ownTexts == null ? 'recordingSavedAi' : 'recordingSaved');
       if (mounted) Navigator.pop(context, true);
@@ -248,7 +252,7 @@ class _RecordingMediaScreenState extends State<RecordingMediaScreen> {
 
   /// Why AI can't be used, or what is left of the allowance.
   String aiInfo(BuildContext context) {
-    if (!widget.group.mayUseAi) return context.tr('aiNotForRole');
+    if (group?.mayUseAi != true) return context.tr('aiNotForRole');
     final a = allowance;
     if (!allowanceLoaded || a == null) return context.tr('textsAiHint');
     if (!a.enabled) {
@@ -285,20 +289,27 @@ class _RecordingMediaScreenState extends State<RecordingMediaScreen> {
       child: Text(context.tr(key), style: theme.textTheme.titleMedium));
     return Scaffold(appBar: AppBar(title: Text(context.tr(isNew ? 'newRecording' : 'addAudioLanguage'))),
       body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: ListView(padding: const EdgeInsets.all(20), children: [
-        Text(context.tr('groupLabel', {'name': widget.group.name}), style: theme.textTheme.titleMedium),
+        if (group != null) Text(context.tr('groupLabel', {'name': group!.name}), style: theme.textTheme.titleMedium),
         if (recording != null) Text(recording.name, style: theme.textTheme.titleLarge),
 
         heading('recordingMedia'),
-        Text(context.tr(isNew ? 'recordingMediaFirst' : 'recordingMediaHint'), style: theme.textTheme.bodySmall),
+        if (!sourceLoaded) const LinearProgressIndicator()
+        else if (mediaSource == null) Text(context.tr('chatNoSharedSource'), style: TextStyle(color: theme.colorScheme.error))
+        else ...[
+          Row(children: [Icon(sourceIcon(mediaSource!), size: 18), const SizedBox(width: 6),
+            Expanded(child: Text(sourceLabel(context, mediaSource!), style: theme.textTheme.labelLarge))]),
+          const SizedBox(height: 4),
+          Text(context.tr(isNew ? 'recordingMediaFirst' : 'recordingMediaHint', {'name': mediaSource!.name}), style: theme.textTheme.bodySmall),
+        ],
         const SizedBox(height: 8),
         if (chosen != null) Card(child: ListTile(
           leading: Icon(chosen.kind == 'video' ? Icons.videocam : Icons.mic),
           title: Text(chosen.name), subtitle: Text([context.tr(chosen.kind == 'video' ? 'mediaVideos' : 'mediaAudio'),
             if (chosen.size != null) formatMegabytes(chosen.size!)].join(' · ')))),
         Wrap(spacing: 8, runSpacing: 8, children: [
-          OutlinedButton.icon(onPressed: busy ? null : () => chooseMedia(MediaKind.audio),
+          OutlinedButton.icon(onPressed: busy || mediaSource == null ? null : () => chooseMedia(MediaKind.audio),
             icon: const Icon(Icons.library_music), label: Text(context.tr('chooseMediaAudio'))),
-          OutlinedButton.icon(onPressed: busy ? null : () => chooseMedia(MediaKind.video),
+          OutlinedButton.icon(onPressed: busy || mediaSource == null ? null : () => chooseMedia(MediaKind.video),
             icon: const Icon(Icons.video_library), label: Text(context.tr('chooseMediaVideo'))),
         ]),
 
@@ -309,7 +320,7 @@ class _RecordingMediaScreenState extends State<RecordingMediaScreen> {
               decoration: InputDecoration(labelText: context.tr('recordingName'), border: const OutlineInputBorder())),
           ],
           heading('textsSource'),
-          RadioGroup<TextsSource>(groupValue: source, onChanged: (v) { if (v != null && !busy) setState(() => source = v); },
+          if (!own) RadioGroup<TextsSource>(groupValue: source, onChanged: (v) { if (v != null && !busy) setState(() => source = v); },
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               RadioListTile<TextsSource>(value: TextsSource.manual, contentPadding: EdgeInsets.zero, enabled: !busy,
                 title: Text(context.tr('textsFromFile')), subtitle: Text(context.tr('textsFromFileHint'))),
@@ -345,8 +356,6 @@ class _RecordingMediaScreenState extends State<RecordingMediaScreen> {
     return [
       Wrap(spacing: 8, runSpacing: 8, children: [
         OutlinedButton.icon(onPressed: busy ? null : chooseTextsFile, icon: const Icon(Icons.description), label: Text(context.tr('chooseTextsFile'))),
-        if (DriveAuth.instance.configured) OutlinedButton.icon(onPressed: busy ? null : chooseTextsFromDrive,
-          icon: const Icon(Icons.add_to_drive), label: Text(context.tr('driveChooseFrom'))),
       ]),
       if (textsName != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(textsName!, style: theme.textTheme.bodyMedium)),
       if (t != null) Text(context.tr('textsSummary', {'count': t.count,
@@ -357,7 +366,7 @@ class _RecordingMediaScreenState extends State<RecordingMediaScreen> {
         context.tr('textsCountDiffers', {'existing': recording!.sentenceCount, 'count': t!.count}),
         style: TextStyle(color: theme.colorScheme.error))),
       if (textsName != null || !isNew) ...[const SizedBox(height: 16), _languageField(context, fileLanguages)],
-      if (isNew && shareInfo(context) != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(shareInfo(context)!,
+      if (isNew && !own && shareInfo(context) != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(shareInfo(context)!,
         style: shareAllowed ? theme.textTheme.bodySmall : TextStyle(color: theme.colorScheme.error))),
     ];
   }
@@ -379,6 +388,9 @@ class _RecordingMediaScreenState extends State<RecordingMediaScreen> {
       return [cancel, FilledButton.icon(onPressed: (source == TextsSource.ai ? canSendToAi : canUseFile) ? saveLanguage : null,
         icon: const Icon(Icons.save), label: Text(context.tr('saveRecording')))];
     }
+    if (own) {
+      return [cancel, FilledButton.icon(onPressed: canUseFile ? saveOnlyLocally : null, icon: const Icon(Icons.save), label: Text(context.tr('saveRecording')))];
+    }
     if (source == TextsSource.ai) {
       return [cancel, FilledButton.icon(onPressed: canSendToAi ? sendToAi : null, icon: const Icon(Icons.auto_awesome), label: Text(context.tr('sendToAi')))];
     }
@@ -395,3 +407,18 @@ String formatMegabytes(int bytes) {
   final mb = bytes / (1024 * 1024);
   return '${(mb < 0.1 ? 0.1 : mb).toStringAsFixed(1)} MB';
 }
+
+/// Where the user's own recording [id] is kept in a private source.
+String ownRecordingKey(String id) => 'records/$id.json';
+
+/// Saves [recording] on this device with its audio: the file [key] of [source] (of type [mimeType], named [name]).
+Future<Recording> saveRecordingLocally(OfflineChapters store, FileSource source, Recording recording, String key,
+    String? mimeType, String name, void Function(double) onProgress) => store.saveOwn(recording, onProgress,
+  native: (language, path, progress) async {
+    await source.download(key, path, onProgress: (received, total) { if (total > 0) progress(received / total); });
+    return AudioCache.extensionFor(mimeType, name);
+  },
+  web: (language, progress) async {
+    final bytes = await source.read(key, onProgress: (received, total) { if (total > 0) progress(received / total); });
+    return (bytes, mimeType ?? 'audio/mpeg');
+  });

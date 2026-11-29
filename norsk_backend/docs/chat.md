@@ -38,14 +38,19 @@ Each user must upload a small photo (PNG or JPEG, ≤ 64 kB; the app sends a 96 
 before sending messages, creating subgroups, inviting or accepting. It is stored on
 this server in `chat_profiles` and only shown to users sharing a non-anonymous group.
 
-## Files are never sent here
+## Attachments live in the group's shared source
 
-Pictures, audio, video and other files are uploaded by the app to the sender's own
-Google Drive (folder `chat`, or an existing file from `media`), shared as "anyone with
-the link can view", and only the link is sent. The server accepts attachment URLs only
-on `https://drive.google.com` / `https://docs.google.com`. Sending attachments needs the
-user's Google Drive to be connected in the app's Settings; everybody can open the links.
-Deleting a message's Drive file is up to its owner; expiry only deletes the message.
+Pictures, audio, video and other files are uploaded by the app through
+`PUT /api/sources/{sid}/file` into the first shared source of the chat's group, as
+`chat/<group id>/<stamp>_<name>` (a file from Media in that same source is sent as
+it is; one from another source is copied there first). The message only refers to
+it: `{kind, name, sourceId, key, mimeType?, size?}`. The server accepts a `sourceId`
+only if that source lists the conversation's group. Members read the files through
+`GET /api/sources/{sid}/file`. Without a shared source for the group, the app offers
+no attachments. Expiry deletes the message, not the file in the bucket.
+
+Messages from older versions have `url` (and `driveId`) instead: links to Google
+Drive, still accepted on `https://drive.google.com` / `https://docs.google.com`.
 
 ## Find location
 
@@ -82,7 +87,7 @@ endpoints are used.
 | GET | `/api/chat/conversations/{cid}` | → one conversation |
 | POST | `/api/chat/directs` | `{groupId, userId}` → direct conversation |
 | GET | `/api/chat/conversations/{cid}/messages?since=` | → messages, oldest first |
-| POST | `/api/chat/conversations/{cid}/messages` | `{text, attachments: [{kind, name, url, driveId?, mimeType?, size?}]}` → message. `403 Daily chat limit exceeded` |
+| POST | `/api/chat/conversations/{cid}/messages` | `{text, attachments: [{kind, name, sourceId, key, mimeType?, size?}]}` (older: `url`, `driveId?`) → message. `403 Daily chat limit exceeded` |
 | GET | `/api/chat/conversations/{cid}/members` | → people (`owner` / `invited` flags in subgroups) |
 | POST | `/api/chat/subgroups` | `{groupId, name, family}` → conversation. `403 Yearly subgroup limit reached` |
 | GET | `/api/chat/invitations` | → `[{id, name, family, groupId, groupName, invitedBy}]` |

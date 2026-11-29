@@ -6,7 +6,7 @@ import 'package:geolocator/geolocator.dart';
 import '../models/chat.dart';
 import 'api.dart';
 
-/// The /api/chat endpoints. Only text and links go to our server; files stay on Google Drive.
+/// The /api/chat endpoints. Attached files go into the shared source of the chat's group (see SharedSource).
 class ChatApi {
   ChatApi(this.api);
   final Api api;

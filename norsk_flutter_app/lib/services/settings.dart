@@ -11,10 +11,6 @@ class AppSettings extends ChangeNotifier {
   String uiLanguage = defaultLanguage;
   String audioLanguage = 'nb';
   List<String> textLanguages = const ['nb'];
-  /// Whether the user has connected their own Google Drive (see DriveAuth); Media is shown only then.
-  bool driveConnected = false;
-  /// The address of the connected Google account, when the platform tells it.
-  String? driveEmail;
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -22,9 +18,8 @@ class AppSettings extends ChangeNotifier {
     audioLanguage = _valid(prefs.getString('audio_language')) ?? 'nb';
     final texts = (prefs.getStringList('text_languages') ?? const []).map(_valid).whereType<String>().toSet().toList();
     textLanguages = texts.isEmpty ? const ['nb'] : texts;
-    driveConnected = prefs.getBool('drive_connected') ?? false;
-    driveEmail = prefs.getString('drive_email');
-    // Removes the token that used to be pasted into Settings, which is no longer used.
+    // Removes what the Google Drive connection of older versions kept.
+    for (final key in ['drive_connected', 'drive_email']) { if (prefs.containsKey(key)) await prefs.remove(key); }
     try { await const FlutterSecureStorage().delete(key: 'google_drive_token'); } catch (_) {}
     notifyListeners();
   }
@@ -52,12 +47,5 @@ class AppSettings extends ChangeNotifier {
     textLanguages = [for (final c in languageNames.keys) if (set.contains(c)) c];
     notifyListeners();
     await (await SharedPreferences.getInstance()).setStringList('text_languages', textLanguages);
-  }
-
-  Future<void> setDriveConnection(bool connected, {String? email}) async {
-    driveConnected = connected; driveEmail = connected ? email : null; notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('drive_connected', connected);
-    driveEmail == null ? await prefs.remove('drive_email') : await prefs.setString('drive_email', driveEmail!);
   }
 }

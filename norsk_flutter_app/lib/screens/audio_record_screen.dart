@@ -4,18 +4,18 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:record/record.dart';
 import '../l10n/l10n.dart';
-import '../services/google_drive.dart';
+import '../services/media_library.dart';
 import '../services/media_store.dart';
 import 'media_save_dialog.dart';
 
 /// Records audio from the microphone: record, pause/resume, stop, with the time and a level meter.
-/// The recording is kept temporarily on this device and then offered for saving to Google Drive
+/// The recording is kept temporarily on this device and then offered for saving in [library]'s source
 /// (see [showMediaSaveDialog]), or handed to [onCaptured] when given (which must delete it when done);
 /// either way the screen then closes.
 class AudioRecordScreen extends StatefulWidget {
-  final GoogleDrive? drive;
+  final MediaLibrary? library;
   final Future<void> Function(BuildContext context, LocalMedia media, Duration? duration)? onCaptured;
-  const AudioRecordScreen({super.key, this.drive, this.onCaptured}) : assert(drive != null || onCaptured != null);
+  const AudioRecordScreen({super.key, this.library, this.onCaptured}) : assert(library != null || onCaptured != null);
   @override State<AudioRecordScreen> createState() => _AudioRecordScreenState();
 }
 
@@ -91,7 +91,7 @@ class _AudioRecordScreenState extends State<AudioRecordScreen> {
       if (!mounted) { await media.delete(); return; }
       final onCaptured = widget.onCaptured;
       onCaptured != null ? await onCaptured(context, media, elapsed)
-        : await showMediaSaveDialog(context, widget.drive!, media, duration: elapsed);
+        : await showMediaSaveDialog(context, widget.library!, media, duration: elapsed);
       await media.delete(); // in case it wasn't
       if (mounted) Navigator.pop(context);
     } catch (e) {

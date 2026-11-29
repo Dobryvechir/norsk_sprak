@@ -10,6 +10,7 @@ main.py plugs into the app:
     recordings.py  - upload, list, play, edit, delete, transcribe
     chat.py        - chat: profiles, conversations, messages, subgroups, locations
     notifications.py - messages from the system admin shown in the app
+    sources.py     - shared S3 sources: configuration (system admin) and file access
 
 See docs/api.md for a table of every endpoint and who may call it.
 """

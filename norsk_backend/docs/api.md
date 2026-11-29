@@ -132,9 +132,9 @@ Notes:
 | PUT | `/api/recordings/{rid}/audio/{lang}` | uploader | JSON: the media fields below → `202 {id, language, status}`. Adds audio in `lang`, or replaces it; with manual texts, the languages in `sentences` are replaced |
 | GET | `/api/groups/{gid}/recordings` | member | → list of recordings: the ready ones, plus those still queued or failed that the user may manage (own; all for group admins). Each has `author` (display name) and `size_bytes` (media + texts, approximate) |
 | GET | `/api/recordings/{rid}` | member | → one recording with its `audio` and `sentences` maps (404 if not ready and not the user's to manage) |
-| GET | `/api/recordings/{rid}/audio/{lang}` | member | → the audio (or video) file in `lang`; a Drive file is passed through, honouring `Range` |
+| GET | `/api/recordings/{rid}/audio/{lang}` | member | → the audio (or video) file in `lang`; a file in a shared source (or an older Drive file) is passed through, honouring `Range` |
 | PATCH | `/api/recordings/{rid}/sentences/{lang}/{index}` | uploader | `{text?, start_ms?, end_ms?}` → `{index, language, text, start_ms, end_ms}` |
-| DELETE | `/api/recordings/{rid}` | author, admin | → `{deleted: true}`. Deletes audio kept in our storage (never the user's Drive files). Works even if a file is already missing |
+| DELETE | `/api/recordings/{rid}` | author, admin | → `{deleted: true}`. Deletes audio kept in our storage (never files in sources or on Drive). Works even if a file is already missing |
 | POST | `/api/recordings/{rid}/transcribe/{lang}` | uploader | → `202 {status: "pending", id, language}`. Only if that audio is pending/failed, else 409 |
 
 `language` / `lang` is one of `en nb uk ru de da sv cs bg pl pt es fr el he it`
@@ -142,16 +142,18 @@ Notes:
 only has entries for the languages that were uploaded or written; see
 data-model.md for its shape.
 
-Audio is never uploaded. The app sends a file the user saved through Media on
-their own Google Drive (`/media/audio` or `/media/videos`), after sharing it with
-anyone who has the link. Media fields:
+Audio is not uploaded with the recording. The app refers to a file saved through
+Media in one of the group's shared sources (`media/audio/…` or `media/videos/…`; see
+"Sources" below). The server checks that the file exists, reads its size and type
+there, and measures its duration. Media fields:
 
 | Field | |
 |---|---|
-| `drive_id` | the Drive file ID (required) |
+| `source_id` | the shared source (must list this group) |
+| `source_key` | the file's key in it, e.g. `media/audio/Lesson 1.m4a` |
 | `media_kind` | `"audio"` (default) or `"video"` |
-| `mime_type`, `file_name` | optional, as Drive reports them |
-| `size_bytes` | optional: the file's size, shown in the app's lists |
+| `mime_type`, `file_name` | optional; the source's type wins |
+| `size_bytes` | optional; the source's size wins |
 | `mode` | `"ai"`: transcribed by the worker (group must allow it, quotas apply) · `"manual"`: the user's own texts and timings |
 | `start_ms` | manual: start of every sentence in the media, ascending |
 | `end_ms` | manual, optional: same length; a `null` (or missing list) is the next start, or the end of the media |
@@ -166,8 +168,9 @@ AI recordings are queued (`"pending"`); the worker transcribes them, translates 
 the entry's `translate_to` languages (OpenAI, `TRANSLATION_MODEL`, default `gpt-4o-mini`) and sets
 `"ready"`. Until then only their author and group admins see them.
 
-Errors: `422 Invalid name` · `422 Invalid Google Drive file ID` · `422 Could not
-read the media file on Google Drive…` (not shared, or not audio/video) ·
+Errors: `422 Invalid name` · `422 Give the media's source_id and source_key` ·
+`422 This source is not one of the group's shared sources` · `422 The media file was
+not found in the source` · `422 Could not read the media file in the source` ·
 `422 Invalid duration` (>90 min) · `422` for texts that don't fit the media ·
 AI only: `403 AI transcription is not enabled…` / `… quota exceeded` /
 `Recording too long` (see permissions-and-quotas.md).
@@ -179,6 +182,39 @@ audio. Errors: `404 Sentence not found` (index ≥ number of sentences) ·
 `404 No timing for this sentence in this language` (no audio in `lang`, or it has
 no timing at `index`) · `422 Invalid timestamp range` (end must be after start
 and at most 0.5 s past the end of the audio) · `422 Nothing to change`.
+
+## Sources (`routes/sources.py`)
+
+A *shared source* is an S3-compatible bucket (Cloudflare R2, Backblaze B2, AWS S3,
+MinIO, …) that a system admin sets up for one or more groups. Its keys never leave
+the server: members use it only through these endpoints, which pass files through
+without keeping them here (uploads are streamed to the bucket, as a multipart upload
+above 8 MiB). *Private sources* are the users' own buckets, which the app uses
+directly; the server knows nothing about them.
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/api/admin/sources` | system admin | → every shared source, without `secret_access_key` (`has_secret` says whether one is saved) |
+| POST | `/api/admin/sources` | system admin | `{name, endpoint_url, access_key_id, secret_access_key, bucket, region, addressing_style, groups}` → the source. `region`: `auto` (default) or e.g. `eu-central-003`; `addressing_style`: `path` (default) or `virtual`; `groups`: group ids |
+| PUT | `/api/admin/sources/{sid}` | system admin | same fields → the source. An empty `secret_access_key` keeps the saved one |
+| DELETE | `/api/admin/sources/{sid}` | system admin | → `{deleted: true}`. The bucket's files are not touched |
+| POST | `/api/admin/sources/test` | system admin | same fields (+ `id` to use a saved secret) → `{ok, error}`: whether the bucket can be listed |
+| GET | `/api/me/sources` | user | → `[{id, name, groups: [{id, name}]}]`: the shared sources of the user's groups (only those groups are listed; all for system admins) |
+| GET | `/api/sources/{sid}/files?prefix=&token=&limit=` | member | → `{items: [{key, size, modified}], next_token}` (up to 1000 per page) |
+| GET | `/api/sources/{sid}/file/info?key=` | member | → `{key, size, mime_type, modified, uploader_id}`; 404 if missing |
+| GET | `/api/sources/{sid}/file?key=` | member | → the file, honouring `Range` (206/416) |
+| PUT | `/api/sources/{sid}/file?key=&overwrite=` | member | raw body with its `Content-Type` → `{key, size, mime_type}`. `409` if it exists without `overwrite=true`; replacing needs its uploader, a system admin or an admin of one of the source's groups (`403`). Max `SOURCE_UPLOAD_MAX_MB` (`413`) |
+| DELETE | `/api/sources/{sid}/file?key=` | uploader, admin | → `{deleted: true}`; same rule as replacing |
+
+*member*: a member of one of the source's groups (or a system admin); others get
+`404 Source not found`. Keys are relative paths without `..`, `\` or control
+characters (`422 Invalid file key`). Bucket errors give `502 Storage error: …`.
+
+The app keeps the same layout in every source (Local, private and shared):
+`media/<pictures|videos|audio>/<name>` with an icon in `media/<…_icon>/<name>`,
+`document/<pictures|pdf|sheets>/<name>`, `chat/<group id>/<stamp>_<name>` for chat
+attachments, and (private sources only) `records/<id>.json` for the user's own
+recordings.
 
 ## Chat (`routes/chat.py`)
 
@@ -230,7 +266,7 @@ curl -s localhost:8000/api/me/groups -H "Authorization: Bearer $TOKEN"
 
 curl -s -X POST localhost:8000/api/groups/<gid>/recordings \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"name":"Lesson 1","language":"nb","drive_id":"<shared Drive file id>","mode":"ai"}'
+  -d '{"name":"Lesson 1","language":"nb","source_id":"<sid>","source_key":"media/audio/Lesson 1.m4a","mode":"ai"}'
 ```
 
 ## Verse audio from Google Drive (`routes/bible.py`)

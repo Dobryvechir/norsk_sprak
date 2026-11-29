@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:dio/dio.dart' show ProgressCallback;
+import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -8,21 +8,22 @@ import 'package:url_launcher/url_launcher.dart';
 import '../l10n/l10n.dart';
 import '../models/chat.dart';
 import '../services/chat_api.dart';
-import '../services/drive_import.dart';
-import '../services/google_drive.dart';
+import '../services/document_store.dart';
+import '../services/media_library.dart';
 import '../services/media_store.dart';
+import '../services/sources/sources.dart';
+import '../widgets/source_selector.dart';
 import 'audio_record_screen.dart';
 import 'camera_capture_screen.dart';
 import 'chat_members_screen.dart';
 import 'chat_widgets.dart';
-import 'drive_picker_screen.dart';
 import 'media_list_screen.dart';
-import 'media_view_screen.dart' show extensionFor;
+import 'media_view_screen.dart';
 
 /// One chat: its messages (checked for new ones every few seconds) and a field to write. Pictures,
-/// audio, video and files are uploaded to the sender's own Google Drive (folder `chat`, or taken from
-/// Media), shared "anyone with the link", and only the link is sent to our server. That needs the
-/// Google Drive connected in Settings.
+/// audio, video and files are uploaded through our server into the shared source of the chat's group
+/// (`chat/<group id>/…`), and the message refers to the file there. Without a shared source for the
+/// group, nothing can be attached.
 class ChatConversationScreen extends StatefulWidget {
   final ChatApi chat; final ChatConversation conversation; final ChatPerson me;
   const ChatConversationScreen({super.key, required this.chat, required this.conversation, required this.me});
@@ -31,8 +32,9 @@ class ChatConversationScreen extends StatefulWidget {
 
 class _ChatConversationScreenState extends State<ChatConversationScreen> {
   static const pollEvery = Duration(seconds: 4);
-  final drive = GoogleDrive();
   final input = TextEditingController();
+  /// Where attachments go: the first shared source of the chat's group (null when it has none).
+  SharedSource? target;
   final messages = <ChatMessage>[];
   /// Members by id, for names and photos.
   var people = <String, ChatPerson>{};
@@ -46,6 +48,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
   @override void initState() {
     super.initState();
     loadMembers();
+    loadTarget();
     refresh();
     poll = Timer.periodic(pollEvery, (_) => refresh());
   }
@@ -56,6 +59,11 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
       final list = await chat.members(conv.id);
       if (mounted) setState(() => people = {for (final m in list) m.id: m});
     } catch (_) {}
+  }
+
+  Future<void> loadTarget() async {
+    if (Sources.instance.sharedFor(conv.groupId).isEmpty) await Sources.instance.refresh(chat.api);
+    if (mounted) setState(() => target = Sources.instance.sharedFor(conv.groupId).firstOrNull);
   }
 
   /// Fetches the messages newer than the last one shown.
@@ -87,10 +95,13 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
 
   // ----- Attachments -----
 
-  /// Uploads with [upload] into the Drive folder `chat` while a progress dialog is shown over [context],
-  /// shares the file with anyone who has the link, and sends the link.
+  /// Uploads with [upload] into the group's shared source as `chat/<group id>/<stamp>_<name>` while a
+  /// progress dialog is shown over [context], then sends it. [upload] may instead return the key of a
+  /// file already in that source, which is then sent as it is.
   Future<void> shareUpload(BuildContext context, AttachmentKind kind, String name, String mimeType, int? size,
-      Future<String> Function(String folderId, ProgressCallback onProgress) upload) async {
+      Future<String?> Function(SharedSource source, String key, ProgressCallback onProgress) upload) async {
+    final source = target;
+    if (source == null) { showChatError(context, trNow('chatNoSharedSource')); return; }
     final progress = ValueNotifier<double?>(null);
     final navigator = Navigator.of(context);
     unawaited(showDialog<void>(context: context, barrierDismissible: false, builder: (ctx) => PopScope(canPop: false, child: AlertDialog(
@@ -98,11 +109,11 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
       content: ValueListenableBuilder<double?>(valueListenable: progress, builder: (_, v, __) => LinearProgressIndicator(value: v))))));
     ChatAttachment? attachment;
     try {
-      final id = await upload(await drive.chatFolder(), (sent, total) { if (total > 0) progress.value = sent / total; });
-      progress.value = null;
-      attachment = ChatAttachment(kind, name, await drive.shareWithAnyone(id), driveId: id, mimeType: mimeType, size: size);
+      final key = 'chat/${conv.groupId}/${stamp()}_$name';
+      final existing = await upload(source, key, (sent, total) { if (total > 0) progress.value = sent / total; });
+      attachment = ChatAttachment(kind, name, sourceId: source.shared.id, key: existing ?? key, mimeType: mimeType, size: size);
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(this.context).showSnackBar(SnackBar(content: Text(e is DriveException ? e.message : '$e')));
+      if (mounted) ScaffoldMessenger.of(this.context).showSnackBar(SnackBar(content: Text(MediaLibrary.message(e))));
     } finally { navigator.pop(); }
     if (attachment != null) await send(attachments: [attachment]);
   }
@@ -134,24 +145,12 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
     final f = result?.files.single;
     if (f == null || !mounted) return;
     final type = mimeTypeOfFile(f.name);
-    await shareUpload(context, kindOf(type), f.name, type, f.size, (folder, onProgress) => f.path != null && !kIsWeb
-      ? drive.uploadFile(folder, f.name, type, f.path!, onProgress: onProgress)
-      : drive.uploadBytes(folder, f.name, type, f.bytes!, onProgress: onProgress));
-  }
-
-  /// Sends any file from the user's Google Drive: an ordinary file is copied on Drive into `chat` (so the
-  /// original stays private), while Google Docs, Sheets, Slides and Drawings are sent exported as PDF, XLSX or PNG.
-  Future<void> fromDrive() async {
-    final chosen = await pickFromDrive(context, const ImportTarget.any(), drive: drive);
-    if (chosen.isEmpty || !mounted) return;
-    final DrivePick(:file, :plan) = chosen.single;
-    final type = plan.mimeType;
-    await shareUpload(context, kindOf(type), plan.name, type, plan.method == ImportMethod.download ? file.size : null,
-      (folder, onProgress) async {
-        if (plan.method == ImportMethod.download) return drive.copy(file.id, name: plan.name, parentId: folder);
-        final got = await DriveImporter(drive).fetch(file, plan, onProgress: onProgress);
-        return drive.uploadBytes(folder, got.name, got.mimeType, got.bytes, onProgress: onProgress);
-      });
+    await shareUpload(context, kindOf(type), f.name, type, f.size, (source, key, onProgress) async {
+      f.path != null && !kIsWeb
+        ? await source.writeFile(key, f.path!, type, onProgress: onProgress)
+        : await source.writeBytes(key, f.bytes!, type, onProgress: onProgress);
+      return null;
+    });
   }
 
   /// Sends a picture, video or audio just captured: [context] is the capture screen's.
@@ -160,25 +159,46 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
     final name = '${media.kind.name}_${stamp()}${extensionFor(media.mimeType)}';
     final size = await media.length();
     if (context.mounted) {
-      await shareUpload(context, kind, name, media.mimeType, size,
-        (folder, onProgress) => drive.uploadMedia(folder, name, media, onProgress: onProgress));
+      await shareUpload(context, kind, name, media.mimeType, size, (source, key, onProgress) async {
+        final path = media.path;
+        path != null && !kIsWeb
+          ? await source.writeFile(key, path, media.mimeType, onProgress: onProgress)
+          : await source.writeBytes(key, await media.readBytes(), media.mimeType, onProgress: onProgress);
+        return null;
+      });
     }
     await media.delete();
   }
 
   void capture(Widget screen) => Navigator.push(context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => screen));
 
+  /// Sends a saved picture, video or audio from any of the user's sources: one in the group's shared
+  /// source is sent as it is; one elsewhere is copied there first.
   Future<void> fromMedia(MediaKind kind) async {
-    final file = await Navigator.push<DriveFile>(context, MaterialPageRoute(builder: (_) => MediaListScreen(drive: drive, kind: kind, picking: true)));
-    if (file == null || !mounted) return;
-    final type = file.mimeType.isEmpty ? kind.defaultMimeType : file.mimeType;
-    await shareUpload(context, kindOf(type), file.name, type, file.size, (_, __) async => file.id);
+    if (target == null) { showChatError(context, trNow('chatNoSharedSource')); return; }
+    final from = await pickSource(context);
+    if (from == null || !mounted) return;
+    final item = await Navigator.push<MediaItem>(context, MaterialPageRoute(builder: (_) => MediaListScreen(
+      library: MediaLibrary(from), kind: kind, picking: true)));
+    if (item == null || !mounted) return;
+    await shareUpload(context, kindOf(item.mimeType), item.fileName, item.mimeType, item.size, (source, key, onProgress) async {
+      if (from.id == source.id) return item.key;
+      if (kIsWeb) {
+        await source.writeBytes(key, await from.read(item.key), item.mimeType, onProgress: onProgress);
+      } else {
+        // A temporary copy, removed with the others on leaving the chat.
+        final path = await MediaTemp.newPath(extensionFor(item.mimeType));
+        await from.download(item.key, path);
+        await source.writeFile(key, path, item.mimeType, onProgress: onProgress);
+      }
+      return null;
+    });
   }
 
   Future<void> attach() async {
+    if (target == null) { showChatError(context, trNow('chatNoSharedSource')); return; }
     final choice = await showModalBottomSheet<String>(context: context, builder: (ctx) => SafeArea(child: ListView(shrinkWrap: true, children: [
       ListTile(leading: const Icon(Icons.upload_file), title: Text(ctx.tr('docUpload')), onTap: () => Navigator.pop(ctx, 'file')),
-      ListTile(leading: const Icon(Icons.add_to_drive), title: Text(ctx.tr('driveChooseFrom')), onTap: () => Navigator.pop(ctx, 'drive')),
       ListTile(leading: const Icon(Icons.photo_camera), title: Text(ctx.tr('mediaNewPicture')), onTap: () => Navigator.pop(ctx, 'picture')),
       ListTile(leading: const Icon(Icons.videocam), title: Text(ctx.tr('mediaNewVideo')), onTap: () => Navigator.pop(ctx, 'video')),
       ListTile(leading: const Icon(Icons.mic), title: Text(ctx.tr('mediaNewAudio')), onTap: () => Navigator.pop(ctx, 'audio')),
@@ -189,7 +209,6 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
     ])));
     switch (choice) {
       case 'file': await uploadFile();
-      case 'drive': await fromDrive();
       case 'picture': capture(CameraCaptureScreen(kind: MediaKind.picture, onCaptured: sendCaptured));
       case 'video': capture(CameraCaptureScreen(kind: MediaKind.video, onCaptured: sendCaptured));
       case 'audio': capture(AudioRecordScreen(onCaptured: sendCaptured));
@@ -286,15 +305,69 @@ class _Bubble extends StatelessWidget {
   }
 }
 
-/// A link to a file on Google Drive: pictures show a preview; a tap opens the file (Drive's viewer).
+/// An attachment: a file in a shared source of the chat's group, read through our server. Pictures show
+/// a preview; a tap shows pictures, audio and video full screen, and saves documents (pictures, PDFs,
+/// sheets) into Documents on this device. Messages from older versions link to Google Drive instead.
 class _AttachmentView extends StatelessWidget {
   final ChatAttachment attachment;
   const _AttachmentView({required this.attachment});
 
+  /// Previews already fetched, by `<source id>/<key>` (kept while the app runs).
+  static final _previews = <String, Future<Uint8List>>{};
+
+  SharedSource? get source => Sources.instance.shared.where((s) => s.shared.id == attachment.sourceId).firstOrNull;
+
+  MediaKind? get mediaKind => switch (attachment.kind) {
+    AttachmentKind.picture => MediaKind.picture, AttachmentKind.audio => MediaKind.audio,
+    AttachmentKind.video => MediaKind.video, AttachmentKind.file => null };
+
   Future<void> open(BuildContext context) async {
-    var ok = false;
-    try { ok = await launchUrl(Uri.parse(attachment.url), mode: LaunchMode.externalApplication); } catch (_) {}
-    if (!ok && context.mounted) showChatError(context, trNow('linkOpenFailed', {'url': attachment.url}));
+    if (!attachment.inSource) {
+      var ok = false;
+      try { ok = await launchUrl(Uri.parse(attachment.url), mode: LaunchMode.externalApplication); } catch (_) {}
+      if (!ok && context.mounted) showChatError(context, trNow('linkOpenFailed', {'url': attachment.url}));
+      return;
+    }
+    final s = source, kind = mediaKind;
+    if (s == null) { showChatError(context, trNow('chatCannotOpen')); return; }
+    if (kind != null) {
+      await Navigator.push(context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => MediaViewScreen(source: s, kind: kind,
+        fileKey: attachment.key, name: attachment.name, mimeType: attachment.mimeType.isEmpty ? null : attachment.mimeType)));
+      return;
+    }
+    final folder = DocFolder.forFile(attachment.name);
+    if (folder == null || !validDocumentName(attachment.name)) { showChatError(context, trNow('chatCannotOpen')); return; }
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final store = DocumentStore.instance;
+      var name = attachment.name;
+      if (await store.exists(folder, name)) {
+        final ext = p.extension(name);
+        name = '${p.basenameWithoutExtension(name)} (${_ChatConversationScreenState.stamp()})$ext';
+      }
+      await store.write(folder, name, await s.read(attachment.key));
+      messenger.showSnackBar(SnackBar(content: Text(trNow('chatSavedToDocuments', {'name': name}))));
+    } catch (e) { messenger.showSnackBar(SnackBar(content: Text(MediaLibrary.message(e)))); }
+  }
+
+  Widget? preview() {
+    if (attachment.kind != AttachmentKind.picture) return null;
+    Widget frame(Widget child) => ClipRRect(borderRadius: BorderRadius.circular(8),
+      child: ConstrainedBox(constraints: const BoxConstraints(maxHeight: 260), child: child));
+    const loading = SizedBox(width: 120, height: 80, child: Center(child: CircularProgressIndicator(strokeWidth: 2)));
+    if (attachment.inSource) {
+      final s = source;
+      if (s == null) return null;
+      final bytes = _previews['${s.id}/${attachment.key}'] ??= s.read(attachment.key);
+      return FutureBuilder<Uint8List>(future: bytes, builder: (_, snap) => snap.hasError ? const SizedBox.shrink()
+        : !snap.hasData ? loading
+        : frame(Image.memory(snap.data!, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const SizedBox.shrink())));
+    }
+    final thumb = attachment.thumbnailUrl;
+    if (thumb == null) return null;
+    return frame(Image.network(thumb, fit: BoxFit.contain, webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+      loadingBuilder: (_, child, progress) => progress == null ? child : loading));
   }
 
   @override Widget build(BuildContext context) {
@@ -305,18 +378,11 @@ class _AttachmentView extends StatelessWidget {
     final tile = Row(mainAxisSize: MainAxisSize.min, children: [
       Icon(icon, color: theme.colorScheme.primary), const SizedBox(width: 8),
       Flexible(child: Text(attachment.name, style: const TextStyle(decoration: TextDecoration.underline), overflow: TextOverflow.ellipsis)),
-      const SizedBox(width: 4), const Icon(Icons.open_in_new, size: 16),
+      const SizedBox(width: 4), Icon(attachment.inSource ? (mediaKind == null ? Icons.download : Icons.open_in_full) : Icons.open_in_new, size: 16),
     ]);
-    final thumb = attachment.thumbnailUrl;
-    return InkWell(onTap: () => open(context), child: attachment.kind == AttachmentKind.picture && thumb != null
-      ? Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          ClipRRect(borderRadius: BorderRadius.circular(8), child: ConstrainedBox(constraints: const BoxConstraints(maxHeight: 260),
-            child: Image.network(thumb, fit: BoxFit.contain, webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
-              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-              loadingBuilder: (_, child, progress) => progress == null ? child
-                : const SizedBox(width: 120, height: 80, child: Center(child: CircularProgressIndicator(strokeWidth: 2)))))),
-          const SizedBox(height: 4), tile,
-        ])
+    final picture = preview();
+    return InkWell(onTap: () => open(context), child: picture != null
+      ? Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [picture, const SizedBox(height: 4), tile])
       : tile);
   }
 }

@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 import '../l10n/l10n.dart';
 import '../services/document_store.dart';
 import '../services/document_sync.dart';
-import '../services/google_drive.dart';
+import '../services/sources/source.dart';
 
-/// Synchronizes the documents on this device with the same folders on Google Drive (see
-/// [DocumentSync]), then shows what was done; conflicting files can be listed in a table.
+/// Synchronizes the documents on this device with the same folders of [source] (see [DocumentSync]),
+/// then shows what was done; conflicting files can be listed in a table.
 class DocumentSyncScreen extends StatefulWidget {
-  const DocumentSyncScreen({super.key});
+  final FileSource source;
+  const DocumentSyncScreen({super.key, required this.source});
   @override State<DocumentSyncScreen> createState() => _DocumentSyncScreenState();
 }
 
@@ -21,12 +22,12 @@ class _DocumentSyncScreenState extends State<DocumentSyncScreen> {
   Future<void> start() async {
     setState(() { running = true; report = null; error = null; done = 0; total = 0; current = ''; });
     try {
-      final r = await DocumentSync(GoogleDrive(), DocumentStore.instance).run(onProgress: (d, t, name) {
+      final r = await DocumentSync(DocumentStore.of(widget.source), DocumentStore.instance).run(onProgress: (d, t, name) {
         if (mounted) setState(() { done = d; total = t; current = name; });
       });
       if (mounted) setState(() => report = r);
     } catch (e) {
-      if (mounted) setState(() => error = e is DriveException ? e.message : '$e');
+      if (mounted) setState(() => error = e is SourceException ? e.message : '$e');
     } finally {
       if (mounted) setState(() => running = false);
     }
@@ -40,11 +41,10 @@ class _DocumentSyncScreenState extends State<DocumentSyncScreen> {
     Widget stat(IconData icon, String key, int count, {Color? color}) =>
       ListTile(dense: true, leading: Icon(icon, color: color), title: Text(context.tr(key, {'count': count})));
     return PopScope(canPop: !running, child: Scaffold(
-      appBar: AppBar(title: Text(context.tr('docSync')), automaticallyImplyLeading: !running),
+      appBar: AppBar(title: Text(context.tr('docSyncWith', {'name': widget.source.name})), automaticallyImplyLeading: !running),
       body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: ListView(padding: const EdgeInsets.all(16), children: [
-        Text(context.tr('syncInfo'), style: theme.textTheme.bodyMedium),
+        Text(context.tr('syncInfo', {'name': widget.source.name}), style: theme.textTheme.bodyMedium),
         const SizedBox(height: 16),
-        // Without a connection, starting opens Google's sign-in (see DriveAuth).
         FilledButton.icon(onPressed: running ? null : start, icon: const Icon(Icons.sync), label: Text(context.tr('syncStart'))),
         if (running) ...[
           const SizedBox(height: 24),
@@ -90,13 +90,13 @@ class _ConflictsScreen extends StatelessWidget {
           DataColumn(label: Text(context.tr('syncFolder'))),
           DataColumn(label: Text(context.tr('syncFile'))),
           DataColumn(label: Text(context.tr('syncLocalSize')), numeric: true),
-          DataColumn(label: Text(context.tr('syncDriveSize')), numeric: true),
+          DataColumn(label: Text(context.tr('syncRemoteSize')), numeric: true),
         ], rows: [
           for (final c in conflicts) DataRow(cells: [
             DataCell(Text(c.folder.path)),
             DataCell(Text(c.name)),
             DataCell(Text(size(c.localSize))),
-            DataCell(Text(size(c.driveSize))),
+            DataCell(Text(size(c.remoteSize))),
           ]),
         ]))),
     );

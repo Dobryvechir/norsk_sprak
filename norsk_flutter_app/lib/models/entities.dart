@@ -101,19 +101,22 @@ class RecordingAudio {
   /// Where the audio file is, when it is not in the server's own storage (e.g. book chapters).
   /// If set, the audio is fetched from here instead of the server's audio endpoint.
   final String? url;
-  const RecordingAudio(this.status, this.createdAt, this.durationSeconds, this.error, this.startMs, this.endMs, [this.localFile, this.url]);
+  /// The media file's key in its source (for recordings kept in a private source: where to fetch it).
+  final String? sourceKey;
+  const RecordingAudio(this.status, this.createdAt, this.durationSeconds, this.error, this.startMs, this.endMs,
+    [this.localFile, this.url, this.sourceKey]);
   bool get isTranscribing => status == 'pending' || status == 'processing';
   factory RecordingAudio.fromJson(Map<String, dynamic> j) {
     List<int> ints(Object? v) => [for (final x in (v as List?) ?? const []) (x as num).toInt()];
     final url = j['url'] as String?;
     return RecordingAudio('${j['status']}', '${j['created_at'] ?? ''}', (j['duration_seconds'] as num?)?.toDouble() ?? 0,
       j['error']?.toString(), ints(j['start_ms']), ints(j['end_ms']), j['local_file'] as String?,
-      url == null || url.isEmpty ? null : url);
+      url == null || url.isEmpty ? null : url, j['source_key'] as String?);
   }
   Map<String, dynamic> toJson() => {'status': status, 'created_at': createdAt, 'duration_seconds': durationSeconds,
     if (error != null) 'error': error, 'start_ms': startMs, 'end_ms': endMs, if (localFile != null) 'local_file': localFile,
-    if (url != null) 'url': url};
-  RecordingAudio withLocalFile(String file) => RecordingAudio(status, createdAt, durationSeconds, error, startMs, endMs, file, url);
+    if (url != null) 'url': url, if (sourceKey != null) 'source_key': sourceKey};
+  RecordingAudio withLocalFile(String file) => RecordingAudio(status, createdAt, durationSeconds, error, startMs, endMs, file, url, sourceKey);
 }
 
 /// Who made a recording, when, and its approximate size: shown in the lists of shared and saved recordings.
@@ -221,14 +224,14 @@ class Membership {
     '${j['role']}', j['enabled'] != false, Map<String, dynamic>.from((j['quota'] as Map?) ?? {}));
 }
 
-/// An audio or video file the user saved through Media on their own Google Drive, used as a
-/// recording's audio. [kind] is "audio" or "video".
+/// An audio or video file saved through Media in a source, used as a recording's audio: [sourceKey] in
+/// the source [sourceId] (for a shared source, the server's id). [kind] is "audio" or "video".
 class RecordingMedia {
-  final String driveId, name, kind;
+  final String sourceId, sourceKey, name, kind;
   final String? mimeType;
-  /// In bytes, when Drive reports it.
+  /// In bytes, when known.
   final int? size;
-  const RecordingMedia(this.driveId, this.name, this.kind, [this.mimeType, this.size]);
+  const RecordingMedia(this.sourceId, this.sourceKey, this.name, this.kind, [this.mimeType, this.size]);
 }
 
 /// How many recordings with their own texts the user may still share in a group this month

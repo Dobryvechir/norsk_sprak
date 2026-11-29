@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n/l10n.dart';
 import '../models/entities.dart';
 import 'recording_texts.dart';
+import 'sources/remote_sources.dart' show SharedSourceInfo;
 import '../version.dart';
 
 class Api {
@@ -183,8 +184,8 @@ class Api {
   /// How many recordings with their own texts the user may still share in [groupId] this month.
   Future<ShareAllowance> shareAllowance(String groupId) async =>
     ShareAllowance.fromJson(Map<String, dynamic>.from((await get('/api/groups/$groupId/share-allowance')).data as Map));
-  /// Creates a recording in [groupId] from [media] (on the user's Google Drive, shared with anyone with
-  /// the link) spoken in [language], and returns its id: with [texts] those are its sentences (shared at
+  /// Creates a recording in [groupId] from [media] (a file in one of the group's shared sources)
+  /// spoken in [language], and returns its id: with [texts] those are its sentences (shared at
   /// once), else it is queued for AI transcription and translation into [translations].
   Future<String> createRecording(String groupId, String name, String language, RecordingMedia media, RecordingTexts? texts,
       {List<String> translations = const []}) async {
@@ -197,10 +198,27 @@ class Api {
     await put('/api/recordings/$recordingId/audio/$language', _mediaFields(media, texts));
   }
   Map<String, dynamic> _mediaFields(RecordingMedia media, RecordingTexts? texts) => {
-    'drive_id': media.driveId, 'media_kind': media.kind, 'mime_type': media.mimeType, 'file_name': media.name,
+    'source_id': media.sourceId, 'source_key': media.sourceKey, 'media_kind': media.kind, 'mime_type': media.mimeType, 'file_name': media.name,
     if (media.size != null) 'size_bytes': media.size,
     'mode': texts == null ? 'ai' : 'manual', ...?texts?.toJson(),
   };
+  /// The shared sources of the user's groups (all of them for system admins).
+  Future<List<SharedSourceInfo>> mySources() async => [for (final e in (await get('/api/me/sources')).data as List)
+    SharedSourceInfo.fromJson(Map<String, dynamic>.from(e as Map))];
+  /// System admin: every shared source, without its secret key (`has_secret` says whether one is saved).
+  Future<List<Map<String, dynamic>>> adminSources() async => [for (final e in (await get('/api/admin/sources')).data as List)
+    Map<String, dynamic>.from(e as Map)];
+  /// System admin: creates a shared source, or with [id] changes it (an empty secret keeps the saved one).
+  Future<void> saveSource(String? id, Map<String, dynamic> fields) async {
+    id == null ? await post('/api/admin/sources', data: fields) : await put('/api/admin/sources/$id', fields);
+  }
+  Future<void> deleteSource(String id) async { await delete('/api/admin/sources/$id'); }
+  /// System admin: null when the bucket can be reached with [fields] (with [id], a missing secret is the
+  /// saved one), else why not.
+  Future<String?> testSource(String? id, Map<String, dynamic> fields) async {
+    final r = Map<String, dynamic>.from((await post('/api/admin/sources/test', data: {...fields, 'id': id})).data as Map);
+    return r['ok'] == true ? null : '${r['error'] ?? '?'}';
+  }
   String _audioUrl(Recording r, String language) => url('/api/${r.isChapter ? 'chapters' : 'recordings'}/${r.id}/audio/$language');
   /// The audio's own `url` (resolved against the server if relative), or null if it has none
   /// and is served from the server's storage.

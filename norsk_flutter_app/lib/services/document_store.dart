@@ -5,9 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'document_web.dart' as browser;
+import 'sources/source.dart';
 
-/// The three kinds of documents, each kept permanently on this device in `document/<folder>` and
-/// synchronized with the Google Drive folder of the same path.
+/// The three kinds of documents, each kept in `document/<folder>`: permanently on this device, and in
+/// the same folder of any other source (see [SourceDocumentStore]), which can be synchronized with it.
 enum DocFolder {
   pictures('pictures', ['.png', '.jpg', '.jpeg', '.gif'], Icons.image),
   pdf('pdf', ['.pdf'], Icons.picture_as_pdf),
@@ -19,7 +20,7 @@ enum DocFolder {
   final List<String> extensions;
   final IconData icon;
 
-  /// `document/<folder>`: the same path on this device and on Google Drive.
+  /// `document/<folder>`: the same path on this device and in every source.
   String get path => 'document/$folder';
 
   bool accepts(String fileName) => extensions.contains(p.extension(fileName).toLowerCase());
@@ -62,11 +63,14 @@ String formatBytes(int bytes) {
   return '${value.toStringAsFixed(value < 10 ? 1 : 0)} ${units[i]}';
 }
 
-/// The documents kept permanently on this device: files in `<app documents>/document/<folder>`,
-/// or on web in the browser's IndexedDB (see document_web.dart).
+/// Where documents are kept. [instance] is this device: files in `<app documents>/document/<folder>`,
+/// or on web the browser's IndexedDB (see document_web.dart); [SourceDocumentStore] is another source.
 /// Only names with the folder's extensions count as documents (so half-written `.partial` files don't).
 abstract class DocumentStore {
   static DocumentStore instance = kIsWeb ? _WebDocumentStore() : FileDocumentStore();
+
+  /// The documents of [source]: this device's own store for Local.
+  static DocumentStore of(FileSource source) => source.isLocal ? instance : SourceDocumentStore(source);
 
   /// The documents in [folder], sorted by name (case-insensitive).
   Future<List<DocEntry>> list(DocFolder folder);
@@ -154,4 +158,33 @@ class _WebDocumentStore extends DocumentStore {
   @override Future<void> moveFile(DocFolder folder, String name, String sourcePath) =>
     throw UnsupportedError('No files on web');
   @override Future<void> delete(DocFolder folder, String name) => browser.deleteDocument(folder.folder, name);
+}
+
+/// The documents in a private or shared source: the files `document/<folder>/<name>` there. They are
+/// not files on this device ([filePath] is null), so they are read and written as bytes, or sent from a file.
+class SourceDocumentStore extends DocumentStore {
+  SourceDocumentStore(this.source);
+  final FileSource source;
+
+  static String _key(DocFolder folder, String name) => '${folder.path}/$name';
+
+  @override Future<List<DocEntry>> list(DocFolder folder) async {
+    final prefix = '${folder.path}/';
+    return DocumentStore.sorted([
+      for (final f in await source.list(prefix))
+        if (!f.key.substring(prefix.length).contains('/') && folder.accepts(f.name) && validDocumentName(f.name))
+          DocEntry(f.name, f.size ?? 0)]);
+  }
+  @override Future<bool> exists(DocFolder folder, String name) => source.exists(_key(folder, name));
+  @override Future<Uint8List> read(DocFolder folder, String name) => source.read(_key(folder, name));
+  @override Future<String?> filePath(DocFolder folder, String name) async => null;
+  @override Future<void> write(DocFolder folder, String name, Uint8List bytes) =>
+    source.writeBytes(_key(folder, name), bytes, documentMimeType(name));
+  @override Future<void> copyFile(DocFolder folder, String name, String sourcePath) =>
+    source.writeFile(_key(folder, name), sourcePath, documentMimeType(name));
+  @override Future<void> moveFile(DocFolder folder, String name, String sourcePath) async {
+    await copyFile(folder, name, sourcePath);
+    try { await File(sourcePath).delete(); } catch (_) {}
+  }
+  @override Future<void> delete(DocFolder folder, String name) => source.delete(_key(folder, name));
 }

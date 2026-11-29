@@ -5,16 +5,19 @@ import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:video_player/video_player.dart';
 import '../l10n/l10n.dart';
-import '../services/google_drive.dart';
+import '../services/media_library.dart';
 import '../services/media_store.dart';
+import '../services/sources/source.dart';
 import '../widgets/full_view.dart';
 
-/// Full screen view of [kind] [name] from Google Drive: a picture (zoomable), a video or an audio
-/// player, with a cross at the top left to go back. The file is downloaded into the temporary Media
-/// storage (removed when leaving Media), so viewing it again needs no new download.
+/// Full screen view of the [kind] file [fileKey] in [source], shown as [name]: a picture (zoomable), a
+/// video or an audio player, with a cross at the top left to go back. The file is downloaded into the
+/// temporary Media storage (removed when leaving Media or Chat), so viewing it again needs no new download.
 class MediaViewScreen extends StatefulWidget {
-  final GoogleDrive drive; final MediaKind kind; final String name;
-  const MediaViewScreen({super.key, required this.drive, required this.kind, required this.name});
+  final FileSource source; final MediaKind kind; final String fileKey, name;
+  /// The file's type when known; else it is taken from the source, or from the key's extension.
+  final String? mimeType;
+  const MediaViewScreen({super.key, required this.source, required this.kind, required this.fileKey, required this.name, this.mimeType});
   @override State<MediaViewScreen> createState() => _MediaViewScreenState();
 }
 
@@ -28,24 +31,29 @@ class _MediaViewScreenState extends State<MediaViewScreen> {
   Future<void> load() async {
     setState(() { error = null; progress = null; });
     try {
-      var m = MediaTemp.viewed(widget.kind, widget.name);
+      final source = widget.source, key = widget.fileKey;
+      var m = MediaTemp.viewed(source.id, key);
       if (m == null) {
-        final file = await widget.drive.findMedia(widget.kind, widget.name);
-        if (file == null) throw DriveException(trNow('mediaNotFound', {'name': widget.name}));
-        final type = file.mimeType.isEmpty ? widget.kind.defaultMimeType : file.mimeType;
+        final byName = mimeTypeFor(key, widget.kind);
+        var type = widget.mimeType ?? (byName != widget.kind.defaultMimeType ? byName : null);
+        if (type == null) {
+          final file = await source.info(key);
+          if (file == null) throw StateError(trNow('mediaNotFound', {'name': widget.name}));
+          type = file.mimeType ?? byName;
+        }
         void onProgress(int got, int total) { if (mounted && total > 0) setState(() => progress = got / total); }
         if (kIsWeb) {
-          final bytes = await widget.drive.downloadBytes(file.id, onProgress: onProgress);
-          m = await MediaTemp.saveViewed(widget.kind, widget.name, type, bytes: bytes);
+          final bytes = await source.read(key, onProgress: onProgress);
+          m = await MediaTemp.saveViewed(source.id, key, widget.kind, type, bytes: bytes);
         } else {
           final path = await MediaTemp.newPath(extensionFor(type));
-          await widget.drive.downloadToFile(file.id, path, onProgress: onProgress);
-          m = await MediaTemp.saveViewed(widget.kind, widget.name, type, path: path);
+          await source.download(key, path, onProgress: onProgress);
+          m = await MediaTemp.saveViewed(source.id, key, widget.kind, type, path: path);
         }
       }
       if (mounted) setState(() => media = m);
     } catch (e) {
-      if (mounted) setState(() => error = e is DriveException ? e.message : '$e');
+      if (mounted) setState(() => error = e is StateError ? e.message : MediaLibrary.message(e));
     }
   }
 
@@ -77,15 +85,6 @@ class _MediaViewScreenState extends State<MediaViewScreen> {
     ]));
   }
 }
-
-/// A file extension for [mimeType], so the platform players recognise the downloaded file.
-String extensionFor(String mimeType) => switch (mimeType.split(';').first.trim()) {
-  'image/jpeg' => '.jpg', 'image/png' => '.png', 'image/heic' => '.heic', 'image/webp' => '.webp',
-  'video/mp4' => '.mp4', 'video/quicktime' => '.mov', 'video/webm' => '.webm',
-  'audio/mp4' || 'audio/x-m4a' || 'audio/aac' => '.m4a', 'audio/webm' => '.webm', 'audio/ogg' => '.ogg',
-  'audio/wav' || 'audio/x-wav' => '.wav', 'audio/mpeg' => '.mp3',
-  _ => '',
-};
 
 class _PictureView extends StatefulWidget {
   final LocalMedia media;

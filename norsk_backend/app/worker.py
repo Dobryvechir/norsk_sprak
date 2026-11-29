@@ -18,6 +18,7 @@ A failed audio can be queued again with POST /api/recordings/{id}/transcribe/{la
 
 import time
 
+from . import sources
 from .drive_media import download_to_temp
 from .helpers import utc_now_iso
 from .migrations import upgrade_recordings
@@ -49,8 +50,9 @@ def recover_interrupted_jobs() -> int:
 
 def audio_identity(entry) -> tuple:
     """What tells one audio from its replacement: a replaced audio has a new
-    audio_key, or a new drive_id or created_at."""
-    return entry.get("audio_key"), entry.get("drive_id"), entry.get("created_at")
+    audio_key, source file, drive_id or created_at."""
+    return (entry.get("audio_key"), entry.get("source_id"), entry.get("source_key"), entry.get("drive_id"),
+            entry.get("created_at"))
 
 
 def save_result(recording_id, lang, identity, changes, sentences=None, translations=None) -> bool:
@@ -103,7 +105,13 @@ def run_once() -> bool:
     temp_path = None
     try:
         ai = repo.get("groups", recording["group_id"])["ai"]
-        if entry.get("drive_id"):
+        if entry.get("source_id"):
+            # In a shared source: a temporary copy, deleted below.
+            source = repo.get("sources", entry["source_id"])
+            if not source:
+                raise RuntimeError("The source of this audio no longer exists")
+            temp_path = audio_path = sources.download_to_temp(source, entry["source_key"])
+        elif entry.get("drive_id"):
             # On the uploader's Google Drive: a temporary copy, deleted below.
             temp_path = audio_path = download_to_temp(entry["drive_id"])
         else:

@@ -8,11 +8,11 @@ import '../services/document_store.dart';
 import '../services/xlsx_reader.dart';
 import '../widgets/full_view.dart';
 
-/// Full screen view of a document on this device: a picture (zoomable; swipe for the others in
-/// [names]), a PDF (scrollable, zoomable) or a sheet (as a table, one tab per worksheet).
+/// Full screen view of a document in [store]: a picture (zoomable; swipe for the others in [names]), a
+/// PDF (scrollable, zoomable) or a sheet (as a table, one tab per worksheet).
 class DocumentViewScreen extends StatefulWidget {
-  final DocFolder folder; final List<String> names; final int index;
-  const DocumentViewScreen({super.key, required this.folder, required this.names, required this.index});
+  final DocumentStore store; final DocFolder folder; final List<String> names; final int index;
+  const DocumentViewScreen({super.key, required this.store, required this.folder, required this.names, required this.index});
   @override State<DocumentViewScreen> createState() => _DocumentViewScreenState();
 }
 
@@ -30,7 +30,7 @@ class _DocumentViewScreenState extends State<DocumentViewScreen> {
       return Scaffold(backgroundColor: Colors.black, body: Stack(children: [
         Positioned.fill(child: PageView.builder(controller: pages, itemCount: widget.names.length,
           onPageChanged: (i) => setState(() => index = i),
-          itemBuilder: (_, i) => _PictureView(name: widget.names[i]))),
+          itemBuilder: (_, i) => _PictureView(store: widget.store, name: widget.names[i]))),
         SafeArea(child: Padding(padding: const EdgeInsets.all(8), child: Row(children: [
           IconButton(tooltip: context.tr('close'), style: IconButton.styleFrom(backgroundColor: Colors.black45), color: white, iconSize: 28,
             onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
@@ -44,7 +44,7 @@ class _DocumentViewScreenState extends State<DocumentViewScreen> {
     }
     return Scaffold(
       appBar: AppBar(title: Text(name), leading: IconButton(tooltip: context.tr('close'), onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close))),
-      body: widget.folder == DocFolder.pdf ? _PdfView(name: name) : _SheetView(name: name),
+      body: widget.folder == DocFolder.pdf ? _PdfView(store: widget.store, name: name) : _SheetView(store: widget.store, name: name),
     );
   }
 }
@@ -53,18 +53,15 @@ Widget _message(BuildContext context, String text, {Color? color}) =>
   Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(text, textAlign: TextAlign.center, style: TextStyle(color: color))));
 
 class _PictureView extends StatefulWidget {
-  final String name;
-  const _PictureView({required this.name});
+  final DocumentStore store; final String name;
+  const _PictureView({required this.store, required this.name});
   @override State<_PictureView> createState() => _PictureViewState();
 }
 
 class _PictureViewState extends State<_PictureView> {
-  late final Future<ImageProvider> image = kIsWeb
-    ? DocumentStore.instance.read(DocFolder.pictures, widget.name).then<ImageProvider>(MemoryImage.new)
-    : DocumentStore.instance.filePath(DocFolder.pictures, widget.name).then<ImageProvider>((p) {
-        if (p == null) throw StateError('missing');
-        return FileImage(File(p));
-      });
+  /// The file when the store has files (this device, not on web), else the bytes.
+  late final Future<ImageProvider> image = widget.store.filePath(DocFolder.pictures, widget.name).then<ImageProvider>((p) async =>
+    p != null && !kIsWeb ? FileImage(File(p)) : MemoryImage(await widget.store.read(DocFolder.pictures, widget.name)));
 
   @override Widget build(BuildContext context) {
     final error = _message(context, context.tr('mediaCannotShow'), color: Colors.white);
@@ -75,31 +72,30 @@ class _PictureViewState extends State<_PictureView> {
 }
 
 class _PdfView extends StatelessWidget {
-  final String name;
-  const _PdfView({required this.name});
+  final DocumentStore store; final String name;
+  const _PdfView({required this.store, required this.name});
   @override Widget build(BuildContext context) {
-    final store = DocumentStore.instance;
     final params = PdfViewerParams(
       errorBannerBuilder: (c, error, _, __) => _message(c, '${c.tr('mediaCannotShow')}\n$error'),
     );
-    if (kIsWeb) {
+    return FutureBuilder<String?>(future: kIsWeb ? Future.value(null) : store.filePath(DocFolder.pdf, name), builder: (c, path) {
+      if (path.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+      if (path.data != null) return PdfViewer.file(path.data!, params: params);
       return FutureBuilder<Uint8List>(future: store.read(DocFolder.pdf, name), builder: (c, snap) => snap.hasError ? _message(c, '${snap.error}')
         : !snap.hasData ? const Center(child: CircularProgressIndicator())
         : PdfViewer.data(snap.data!, sourceName: name, params: params));
-    }
-    return FutureBuilder<String?>(future: store.filePath(DocFolder.pdf, name), builder: (c, snap) => !snap.hasData
-      ? const Center(child: CircularProgressIndicator()) : PdfViewer.file(snap.data!, params: params));
+    });
   }
 }
 
 class _SheetView extends StatefulWidget {
-  final String name;
-  const _SheetView({required this.name});
+  final DocumentStore store; final String name;
+  const _SheetView({required this.store, required this.name});
   @override State<_SheetView> createState() => _SheetViewState();
 }
 
 class _SheetViewState extends State<_SheetView> {
-  late final Future<List<XlsxSheet>> sheets = DocumentStore.instance.read(DocFolder.sheets, widget.name).then(readXlsx);
+  late final Future<List<XlsxSheet>> sheets = widget.store.read(DocFolder.sheets, widget.name).then(readXlsx);
 
   /// "A", "B", …, "Z", "AA", …
   static String _column(int i) {

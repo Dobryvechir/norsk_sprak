@@ -1,16 +1,13 @@
 import 'dart:io';
 import 'dart:typed_data';
-import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:norsk_audio_groups/services/doc_links.dart';
 import 'package:norsk_audio_groups/services/document_store.dart';
 import 'package:norsk_audio_groups/services/document_sync.dart';
-import 'package:norsk_audio_groups/services/google_drive.dart';
-import 'package:norsk_audio_groups/services/settings.dart';
+import 'package:norsk_audio_groups/services/sources/source.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:norsk_audio_groups/services/drive_auth.dart';
-import 'google_drive_test.dart' show FakeDrive, FakeTokens;
+import 'memory_source.dart';
 
 /// Documents kept in memory, like on web (no files).
 class MemoryDocumentStore extends DocumentStore {
@@ -30,20 +27,12 @@ class MemoryDocumentStore extends DocumentStore {
 Uint8List bytes(int n) => Uint8List.fromList(List.filled(n, 7));
 
 void main() {
-  late FakeDrive fake;
-  late GoogleDrive drive;
-  late FakeTokens tokens;
-  setUp(() {
-    fake = FakeDrive();
-    tokens = FakeTokens('good');
-    drive = GoogleDrive(dio: Dio()..httpClientAdapter = fake, auth: DriveAuth(tokens));
-    AppSettings.instance.driveConnected = true;
-  });
+  late MemorySource remote;
+  late SourceDocumentStore there;
+  setUp(() { remote = MemorySource(); there = SourceDocumentStore(remote); });
 
-  /// The Drive folder `document/<folder>`, created.
-  Future<String> driveFolder(DocFolder f) async => (await drive.folder(f.path, create: true))!;
-  Map<String, int> driveFiles(String folderId) => {
-    for (final f in fake.files.values) if (f['parent'] == folderId) f['name']!: int.parse(f['size'] ?? '-1')};
+  Map<String, int> remoteFiles(DocFolder f) => {
+    for (final e in remote.files.entries) if (e.key.startsWith('${f.path}/')) e.key.substring(f.path.length + 1): e.value.$1.length};
 
   for (final files in [false, true]) {
     test('copies missing files both ways, skips equal sizes and reports different sizes (${files ? 'files' : 'web'})', () async {
@@ -52,36 +41,35 @@ void main() {
       if (files) { tmp = await Directory.systemTemp.createTemp('docs'); store = FileDocumentStore(root: tmp.path); }
       else { store = MemoryDocumentStore(); }
       try {
-        final pictures = await driveFolder(DocFolder.pictures), pdf = await driveFolder(DocFolder.pdf);
         await store.write(DocFolder.pictures, 'local.jpg', bytes(3));     // only here → uploaded
         await store.write(DocFolder.pictures, 'same.png', bytes(5));      // equal → skipped
-        fake.add('same.png', pictures, mimeType: 'image/png', bytes: bytes(5));
+        await there.write(DocFolder.pictures, 'same.png', bytes(5));
         await store.write(DocFolder.pdf, 'differs.pdf', bytes(10));       // different size → conflict
-        fake.add('differs.pdf', pdf, mimeType: 'application/pdf', bytes: bytes(12));
-        fake.add('remote.pdf', pdf, mimeType: 'application/pdf', bytes: bytes(4)); // only there → downloaded
-        fake.add('notes.txt', pdf, mimeType: 'text/plain', bytes: bytes(1));        // wrong type → ignored
-        fake.add('Doc', pdf, mimeType: 'application/vnd.google-apps.document');     // no size → ignored
+        await there.write(DocFolder.pdf, 'differs.pdf', bytes(12));
+        await there.write(DocFolder.pdf, 'remote.pdf', bytes(4));         // only there → downloaded
+        await remote.writeBytes('document/pdf/notes.txt', bytes(1), 'text/plain');     // wrong type → ignored
+        await remote.writeBytes('document/pdf/sub/x.pdf', bytes(1), 'application/pdf'); // in a subfolder → ignored
 
         final progress = <(int, int)>[];
-        final report = await DocumentSync(drive, store).run(onProgress: (d, t, _) => progress.add((d, t)));
+        final report = await DocumentSync(there, store).run(onProgress: (d, t, _) => progress.add((d, t)));
 
         expect(report.errors, isEmpty);
         expect((report.uploaded, report.downloaded, report.unchanged), (1, 1, 1));
         expect(report.conflicts.single.name, 'differs.pdf');
-        expect((report.conflicts.single.localSize, report.conflicts.single.driveSize), (10, 12));
+        expect((report.conflicts.single.localSize, report.conflicts.single.remoteSize), (10, 12));
         expect(progress.last, (2, 2));
-        expect(driveFiles(pictures), {'local.jpg': 3, 'same.png': 5});
-        expect(fake.files.values.singleWhere((f) => f['name'] == 'local.jpg')['mimeType'], 'image/jpeg');
+        expect(remoteFiles(DocFolder.pictures), {'local.jpg': 3, 'same.png': 5});
+        expect(remote.files['document/pictures/local.jpg']!.$2, 'image/jpeg');
         expect((await store.list(DocFolder.pdf)).map((e) => (e.name, e.size)), [('differs.pdf', 10), ('remote.pdf', 4)]);
         expect(await store.read(DocFolder.pdf, 'differs.pdf'), bytes(10), reason: 'a conflict changes nothing');
-        expect(driveFiles(pdf)['differs.pdf'], 12);
+        expect(remoteFiles(DocFolder.pdf)['differs.pdf'], 12);
         if (tmp != null) {
           expect(await tmp.list(recursive: true).where((e) => e.path.endsWith('.partial')).isEmpty, isTrue);
           expect(File(p.join(tmp.path, 'document', 'pdf', 'remote.pdf')).existsSync(), isTrue);
         }
 
         // A second run finds everything in place.
-        final again = await DocumentSync(drive, store).run();
+        final again = await DocumentSync(there, store).run();
         expect((again.uploaded, again.downloaded, again.unchanged, again.conflicts.length), (0, 0, 3, 1));
       } finally {
         await tmp?.delete(recursive: true);
@@ -89,9 +77,9 @@ void main() {
     });
   }
 
-  test('a bad token stops the synchronization with a readable error', () async {
-    tokens.silent = 'expired';
-    expect(DocumentSync(drive, MemoryDocumentStore()).run(), throwsA(isA<DriveException>()));
+  test('an unreachable source stops the synchronization with a readable error', () async {
+    remote.broken = true;
+    expect(DocumentSync(there, MemoryDocumentStore()).run(), throwsA(isA<SourceException>()));
   });
 
   test('the file store keeps only documents of the folder, and replaces by name', () async {

@@ -6,16 +6,16 @@ import '../l10n/l10n.dart';
 import '../services/document_store.dart';
 import 'document_view_screen.dart';
 
-/// The documents of one [folder] on this device: pictures as a grid of thumbnails, PDFs and sheets
-/// as a list. Each can be viewed (full screen) or deleted.
+/// The documents of one [folder] in [store]: pictures as a grid of thumbnails, PDFs and sheets as a
+/// list. Each can be viewed (full screen) or deleted.
 class DocumentListScreen extends StatefulWidget {
-  final DocFolder folder;
-  const DocumentListScreen({super.key, required this.folder});
+  final DocumentStore store; final DocFolder folder;
+  const DocumentListScreen({super.key, required this.store, required this.folder});
   @override State<DocumentListScreen> createState() => _DocumentListScreenState();
 }
 
 class _DocumentListScreenState extends State<DocumentListScreen> {
-  final store = DocumentStore.instance;
+  DocumentStore get store => widget.store;
   late Future<List<DocEntry>> future;
 
   DocFolder get folder => widget.folder;
@@ -41,7 +41,7 @@ class _DocumentListScreenState extends State<DocumentListScreen> {
 
   Future<void> view(List<DocEntry> all, int index) async {
     await Navigator.push(context, MaterialPageRoute(fullscreenDialog: true,
-      builder: (_) => DocumentViewScreen(folder: folder, names: [for (final e in all) e.name], index: index)));
+      builder: (_) => DocumentViewScreen(store: store, folder: folder, names: [for (final e in all) e.name], index: index)));
   }
 
   @override Widget build(BuildContext context) => Scaffold(
@@ -55,7 +55,7 @@ class _DocumentListScreenState extends State<DocumentListScreen> {
       if (folder == DocFolder.pictures) {
         return GridView.builder(padding: const EdgeInsets.all(12), itemCount: files.length,
           gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 200, mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 0.82),
-          itemBuilder: (_, i) => _PictureTile(entry: files[i], onView: () => view(files, i), onDelete: () => delete(files[i])));
+          itemBuilder: (_, i) => _PictureTile(store: store, entry: files[i], onView: () => view(files, i), onDelete: () => delete(files[i])));
       }
       return Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: ListView.builder(
         padding: const EdgeInsets.all(12), itemCount: files.length,
@@ -74,15 +74,14 @@ class _DocumentListScreenState extends State<DocumentListScreen> {
 }
 
 class _PictureTile extends StatelessWidget {
-  final DocEntry entry; final VoidCallback onView, onDelete;
-  const _PictureTile({required this.entry, required this.onView, required this.onDelete});
+  final DocumentStore store; final DocEntry entry; final VoidCallback onView, onDelete;
+  const _PictureTile({required this.store, required this.entry, required this.onView, required this.onDelete});
 
   @override Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final store = DocumentStore.instance;
     final placeholder = ColoredBox(color: theme.colorScheme.primaryContainer,
       child: Icon(Icons.broken_image_outlined, color: theme.colorScheme.onPrimaryContainer));
-    final Widget image = kIsWeb
+    final Widget image = kIsWeb || store is SourceDocumentStore
       ? FutureBuilder<Uint8List>(future: store.read(DocFolder.pictures, entry.name), builder: (_, snap) => snap.hasError ? placeholder
           : !snap.hasData ? const Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)))
           : Image.memory(snap.data!, fit: BoxFit.cover, cacheWidth: 400, errorBuilder: (_, __, ___) => placeholder))

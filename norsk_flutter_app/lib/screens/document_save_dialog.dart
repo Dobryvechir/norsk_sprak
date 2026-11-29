@@ -5,19 +5,20 @@ import 'package:flutter/material.dart';
 import '../l10n/l10n.dart';
 import '../services/document_store.dart';
 import '../services/media_store.dart';
+import '../services/sources/source.dart';
 
-/// Asks for a name for a picture just taken with the camera, then saves it permanently on this
-/// device in `document/pictures` (adding `.jpg` or `.png` unless the name has a picture extension).
+/// Asks for a name for a picture just taken with the camera, then saves it in `document/pictures` of
+/// [store] (adding `.jpg` or `.png` unless the name has a picture extension).
 /// The temporary copy is deleted either way. Returns true when saved.
-Future<bool> showDocumentSaveDialog(BuildContext context, LocalMedia media) async {
-  final saved = await showDialog<bool>(context: context, barrierDismissible: false, builder: (_) => _DocumentSaveDialog(media: media));
+Future<bool> showDocumentSaveDialog(BuildContext context, DocumentStore store, LocalMedia media) async {
+  final saved = await showDialog<bool>(context: context, barrierDismissible: false, builder: (_) => _DocumentSaveDialog(store: store, media: media));
   await media.delete();
   return saved ?? false;
 }
 
 class _DocumentSaveDialog extends StatefulWidget {
-  final LocalMedia media;
-  const _DocumentSaveDialog({required this.media});
+  final DocumentStore store; final LocalMedia media;
+  const _DocumentSaveDialog({required this.store, required this.media});
   @override State<_DocumentSaveDialog> createState() => _DocumentSaveDialogState();
 }
 
@@ -37,7 +38,7 @@ class _DocumentSaveDialogState extends State<_DocumentSaveDialog> {
     if (!validDocumentName(text)) { setState(() => error = context.tr('mediaNameInvalid')); return; }
     if (!DocFolder.pictures.accepts(text)) text = '$text$extension';
     setState(() { saving = true; error = null; });
-    final store = DocumentStore.instance;
+    final store = widget.store;
     try {
       if (await store.exists(DocFolder.pictures, text)) throw StateError(trNow('mediaNameExists', {'name': text}));
       final path = widget.media.path;
@@ -45,7 +46,7 @@ class _DocumentSaveDialogState extends State<_DocumentSaveDialog> {
         : await store.write(DocFolder.pictures, text, await widget.media.readBytes());
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
-      if (mounted) setState(() { saving = false; error = e is StateError ? e.message : '$e'; });
+      if (mounted) setState(() { saving = false; error = e is StateError ? e.message : e is SourceException ? e.message : '$e'; });
     }
   }
 

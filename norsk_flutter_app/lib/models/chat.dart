@@ -47,21 +47,26 @@ class ChatConversation {
     lastAt: j['lastAt'] as String?, otherUserId: j['otherUserId'] as String?);
 }
 
-/// What can be attached to a message: always a link to a file on the sender's Google Drive.
+/// What can be attached to a message: a file in a shared source of the chat's group ([sourceId], the
+/// server's id, and [key]). Messages from older versions are links to Google Drive instead ([url]).
 enum AttachmentKind { picture, audio, video, file }
 
 class ChatAttachment {
   final AttachmentKind kind;
-  final String name, url, driveId, mimeType;
+  final String name, sourceId, key, url, driveId, mimeType;
   final int? size;
-  const ChatAttachment(this.kind, this.name, this.url, {this.driveId = '', this.mimeType = '', this.size});
+  const ChatAttachment(this.kind, this.name,
+    {this.sourceId = '', this.key = '', this.url = '', this.driveId = '', this.mimeType = '', this.size});
   factory ChatAttachment.fromJson(Map<String, dynamic> j) => ChatAttachment(
     AttachmentKind.values.firstWhere((k) => k.name == j['kind'], orElse: () => AttachmentKind.file),
-    '${j['name']}', '${j['url']}', driveId: '${j['driveId'] ?? ''}', mimeType: '${j['mimeType'] ?? ''}',
-    size: (j['size'] as num?)?.toInt());
-  Map<String, dynamic> toJson() => {'kind': kind.name, 'name': name, 'url': url,
+    '${j['name']}', sourceId: '${j['sourceId'] ?? ''}', key: '${j['key'] ?? ''}', url: '${j['url'] ?? ''}',
+    driveId: '${j['driveId'] ?? ''}', mimeType: '${j['mimeType'] ?? ''}', size: (j['size'] as num?)?.toInt());
+  Map<String, dynamic> toJson() => {'kind': kind.name, 'name': name,
+    if (sourceId.isNotEmpty) 'sourceId': sourceId, if (key.isNotEmpty) 'key': key, if (url.isNotEmpty) 'url': url,
     if (driveId.isNotEmpty) 'driveId': driveId, if (mimeType.isNotEmpty) 'mimeType': mimeType, if (size != null) 'size': size};
-  /// A small preview of a picture shared "anyone with the link" (no sign-in needed).
+  /// Whether the file is in a shared source (else it is an older Google Drive link).
+  bool get inSource => sourceId.isNotEmpty && key.isNotEmpty;
+  /// A small preview of an older Google Drive picture shared "anyone with the link".
   String? get thumbnailUrl => driveId.isEmpty ? null : 'https://drive.google.com/thumbnail?id=$driveId&sz=w480';
 }
 

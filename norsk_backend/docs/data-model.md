@@ -125,7 +125,8 @@ field except `id`, `text` and `severity` may be `null` (= no limit).
   "source": "ai",                      // file (shared with own texts; counts for shareRecords) | ai; older: missing
   "audio": {                           // language code → that language's audio
     "nb": {
-      "drive_id": "1AbC…",             // the file on the uploader's Google Drive (shared by link)
+      "source_id": "…",                // the shared source holding the media (see `sources`)
+      "source_key": "media/videos/Lesson 1.mp4",   // its key there
       "media_kind": "video",           // audio | video
       "mime_type": "video/mp4", "file_name": "Lesson 1",
       "size_bytes": 52428800,          // the media file's size, when known
@@ -154,15 +155,38 @@ Transcribing a language's audio replaces `sentences[lang]` and that audio's
 timings. A language may have sentences without audio (a translation typed in
 via the edit endpoint). Language codes are listed in `helpers.LANGUAGES`.
 
-Recordings made before audio moved to the users' own Drive have `"audio_key"`
-(our storage; hidden from clients) instead of `drive_id`, and no `timing`
-(counted as `ai`). With Google Drive storage (`AUDIO_BACKEND`), `audio_key` is
-the Drive file ID in the server's folder instead of a path. `drive_id` files are
-never deleted by us.
+Older recordings have instead `"drive_id"` (a file on the uploader's Google Drive,
+shared by link) or, before that, `"audio_key"` (our storage; hidden from clients)
+and no `timing` (counted as `ai`). With Google Drive storage (`AUDIO_BACKEND`),
+`audio_key` is the Drive file ID in the server's folder instead of a path. Files in
+sources and `drive_id` files are never deleted by us.
 
 Recordings saved in the older single-language format (top-level `audio_key`,
 `status`, `sentences` as a list of objects) are converted at startup by
 `migrations.upgrade_recordings`, as language `nb`.
+
+## `sources`  (key: source id)
+
+A shared source: an S3-compatible bucket set up by a system admin (`routes/sources.py`).
+
+```json
+{
+  "id": "…",
+  "name": "School storage",
+  "endpoint_url": "https://<account>.r2.cloudflarestorage.com",
+  "access_key_id": "…",
+  "secret_access_key": "…",            // never sent to clients
+  "bucket": "norsk-files",
+  "region": "auto",                    // or e.g. "eu-central-003"
+  "addressing_style": "path",          // path | virtual
+  "groups": ["<group id>", "…"],       // who may use it
+  "created_at": "…", "updated_at": "…"
+}
+```
+
+Files uploaded through the server carry their uploader's id in the object
+metadata (`uploader-id`). Private sources (the users' own buckets) are kept only
+in the app, on each device.
 
 ## `books`  (key: book id)
 

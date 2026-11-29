@@ -3,19 +3,19 @@ import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../l10n/l10n.dart';
-import '../services/google_drive.dart';
+import '../services/media_library.dart';
 import '../services/media_store.dart';
 import 'media_save_dialog.dart';
 
 /// Takes a picture or records a video with the camera: shutter or record/pause/stop, camera switch,
 /// flash, zoom and tap-to-focus. The result is kept temporarily on this device and then offered for
-/// saving to Google Drive (see [showMediaSaveDialog]), or handed to [onCaptured] when given (which
+/// saving in [library]'s source (see [showMediaSaveDialog]), or handed to [onCaptured] when given (which
 /// must delete it when done); either way the screen then closes.
 class CameraCaptureScreen extends StatefulWidget {
-  final GoogleDrive? drive; final MediaKind kind;
+  final MediaLibrary? library; final MediaKind kind;
   final Future<void> Function(BuildContext context, LocalMedia media, Duration? duration)? onCaptured;
-  const CameraCaptureScreen({super.key, this.drive, required this.kind, this.onCaptured})
-    : assert(kind != MediaKind.audio), assert(drive != null || onCaptured != null);
+  const CameraCaptureScreen({super.key, this.library, required this.kind, this.onCaptured})
+    : assert(kind != MediaKind.audio), assert(library != null || onCaptured != null);
   @override State<CameraCaptureScreen> createState() => _CameraCaptureScreenState();
 }
 
@@ -180,7 +180,7 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen> with WidgetsB
     if (!mounted) { await media.delete(); return; }
     final onCaptured = widget.onCaptured;
     onCaptured != null ? await onCaptured(context, media, duration)
-      : await showMediaSaveDialog(context, widget.drive!, media, duration: duration);
+      : await showMediaSaveDialog(context, widget.library!, media, duration: duration);
     await media.delete(); // in case it wasn't
     if (mounted) Navigator.pop(context);
   }

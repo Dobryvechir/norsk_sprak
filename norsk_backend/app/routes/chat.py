@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Response
 
-from .. import chat
+from .. import chat, sources
 from ..chat import conversation, iso, now_utc, public_person, require_photo
 from ..helpers import fail, new_id
 from ..repository import repo
@@ -19,7 +19,7 @@ router = APIRouter()
 
 MAX_PHOTO_BYTES = 64 * 1024
 PHOTO_TYPES = {b"\x89PNG\r\n\x1a\n": "image/png", b"\xff\xd8\xff": "image/jpeg"}
-# Attachments must be links to Google Drive (the files never come to this server).
+# Attachments of older app versions were links to Google Drive.
 DRIVE_HOSTS = {"drive.google.com", "docs.google.com"}
 MAX_SEARCH_RESULTS = 20
 
@@ -141,7 +141,7 @@ def get_messages(cid: str, since: str | None = None, user=Depends(current_user))
 
 @router.post("/api/chat/conversations/{cid}/messages")
 def post_message(cid: str, data: ChatMessageRequest, user=Depends(current_user)):
-    """Send text and/or links to files on Google Drive."""
+    """Send text and/or files in a shared source of the chat's group."""
     chat.purge_expired()
     require_photo(user)
     conv = conversation(user, cid)
@@ -150,9 +150,17 @@ def post_message(cid: str, data: ChatMessageRequest, user=Depends(current_user))
     if not text and not attachments:
         fail(422, "Empty message")
     for a in attachments:
-        url = urlparse(a["url"])
+        if a.get("sourceId"):
+            source = repo.get("sources", a["sourceId"])
+            if not source or conv["groupId"] not in source.get("groups", []):
+                fail(422, "Attachments must be in a shared source of the chat's group")
+            sources.check_key(a.get("key", ""))
+            a.pop("url", None)
+            a.pop("driveId", None)
+            continue
+        url = urlparse(a.get("url", ""))
         if url.scheme != "https" or url.hostname not in DRIVE_HOSTS:
-            fail(422, "Attachments must be Google Drive links")
+            fail(422, "Attachments must be files in a shared source of the group")
     return chat.add_message(conv, user, text, attachments)
 
 

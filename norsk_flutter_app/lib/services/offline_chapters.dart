@@ -42,7 +42,7 @@ typedef WebAudioFetch = Future<(Uint8List, String)> Function(String language, vo
 ///
 /// With [recordings], the same for a group's recordings saved on this device, kept apart from the
 /// chapters (`local_recordings/` and their own IndexedDB stores): downloaded from the server
-/// ([download]), or made here from the user's own texts and their media on Google Drive ([saveOwn]).
+/// ([download]), or made here from the user's own texts and their media in a source ([saveOwn]).
 /// Their `size_bytes` is what the copy takes here.
 class OfflineChapters {
   static const _legacyPrefix = 'offline_chapter_';
@@ -164,7 +164,7 @@ class OfflineChapters {
   }
 
   /// Saves [recording] (made on this device, or just shared) with its audio fetched by [native] or [web]
-  /// (e.g. from the user's Google Drive), replacing a copy saved before.
+  /// (e.g. from a source), replacing a copy saved before.
   Future<Recording> saveOwn(Recording recording, void Function(double) onProgress,
       {required NativeAudioFetch native, required WebAudioFetch web}) =>
     _save(recording, onProgress, native: native, web: web);

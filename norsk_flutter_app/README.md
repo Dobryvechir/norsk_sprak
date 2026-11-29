@@ -97,30 +97,43 @@ pubspec.yaml
 analysis_options.yaml
 ```
 
-## Google Drive sign-in
+## Sources: Local, private and shared
 
-Media, document synchronization and Chat attachments use the user's own Google Drive, connected in Settings with Google Sign-In (Android, iOS and web). The app calls Drive directly; nothing goes through the backend. Until the client IDs below are set, Settings says sign-in isn't set up and Drive can't be connected.
+Media, Documents, Records and Chat attachments keep their files in *sources*, which all use the same layout
+(`media/<pictures|videos|audio>/…` with icons in `media/<…_icon>/…`, `document/<pictures|pdf|sheets>/…`,
+`chat/<group id>/…`, and `records/<id>.json` for one's own recordings in a private source):
 
-In a [Google Cloud](https://console.cloud.google.com/) project:
+- **Local**: this device (the app's documents folder; in the web app, the browser's IndexedDB).
+- **Private sources**: the user's own S3-compatible buckets (Cloudflare R2, Backblaze B2, AWS S3, MinIO, …), added
+  in Settings → Private sources. The app calls the bucket directly with AWS Signature V4
+  (`lib/services/sources/s3_client.dart`); the keys are kept only on the device, in its secure storage, per user.
+- **Shared sources**: buckets a system admin adds in Admin → Shared sources for chosen groups. Their keys stay on
+  the server; the app uses them only through `/api/sources/...`.
 
-1. Enable the **Google Drive API**.
-2. Configure the OAuth consent screen and add the scope `https://www.googleapis.com/auth/drive`. While its status is "Testing", add each Google account as a test user. Google's restricted-scope verification is needed before publishing.
-3. Under Credentials, create these OAuth clients:
+Media and Documents show a source selector (the last one used, else Local). Documents can synchronize Local with
+the selected source. Records lists the sources: Local and private sources hold the user's own recordings; a shared
+source opens its group's recordings (after choosing the group, when it serves several). A group without a shared
+source has no shared recordings or chat attachments.
 
-| Type | Settings | Where it goes |
-|---|---|---|
-| Web application | Authorized JavaScript origins: `http://localhost`, `http://localhost:7357` (used by `kjører_web.bat`) and the origin the app is hosted on | `googleWebClientId` in `lib/services/google_client_ids.dart` (Android uses it too) |
-| Android | Package `com.example.norsk_audio_groups`, plus the SHA-1 of each signing key, debug and release (`keytool -list -v -keystore <keystore>`) | Nothing: Google recognizes the app by these |
-| iOS | Bundle ID `com.example.norskAudioGroups` | `googleIosClientId` in `lib/services/google_client_ids.dart`, and its reversed form as `GOOGLE_REVERSED_CLIENT_ID` in `ios/Flutter/GoogleSignIn.xcconfig` |
+For a private source in the **web app**, the browser calls the bucket itself, so the bucket's CORS rules must allow
+the app's origin. For example (R2 → bucket → Settings → CORS policy; B2 and S3 take the same rules in their own format):
 
-The reversed form of `123-abc.apps.googleusercontent.com` is `com.googleusercontent.apps.123-abc`. These client IDs are not secrets. If the package name or bundle ID changes, change the client too.
+```json
+[{
+  "AllowedOrigins": ["https://movna-hatka.com", "http://localhost:7357"],
+  "AllowedMethods": ["GET", "PUT", "HEAD", "DELETE"],
+  "AllowedHeaders": ["authorization", "content-type", "range", "x-amz-content-sha256", "x-amz-date"],
+  "ExposeHeaders": ["content-length", "content-type", "etag"],
+  "MaxAgeSeconds": 3600
+}]
+```
 
-Renewal differs by platform. Android and iOS renew the access token silently. On web, Google offers no silent renewal: the token lasts an hour and is lost on reload, and then the next Drive action opens a popup, which closes by itself if access was already granted. If the browser blocks it, the user is asked to reconnect in Settings.
+Shared sources need no CORS: the server talks to the bucket.
 
 ## Security considerations
 
 - Use HTTPS for remote connections.
-- Do not embed AI API keys or Google Drive credentials in Flutter.
+- Do not embed AI API keys or shared-source credentials in Flutter. Private-source keys are the user's own and stay on their device.
 - Backend must check group membership and role on every protected endpoint.
 - Implement user-specific audio cache isolation and cache deletion on logout before supporting untrusted/shared devices.
 - The server currently issues 7-day bearer tokens without revocation; improve session handling before production.

@@ -77,11 +77,15 @@ class ChatProfileRequest(BaseModel):
 
 
 class ChatAttachment(BaseModel):
-    """A link to a file the sender shared from their own Google Drive."""
+    """A file in a shared source of the chat's group (`sourceId` and `key`), read
+    by the members through GET /api/sources/{sourceId}/file. Messages sent by
+    older versions have a Google Drive `url` (and `driveId`) instead."""
 
     kind: Literal["picture", "audio", "video", "file"]
     name: str = Field(min_length=1, max_length=200)
-    url: str = Field(min_length=1, max_length=500)  # https://drive.google.com/... or docs.google.com
+    sourceId: str = Field(default="", max_length=64)
+    key: str = Field(default="", max_length=1024)
+    url: str = Field(default="", max_length=500)  # older messages: https://drive.google.com/...
     driveId: str = Field(default="", max_length=200, pattern=r"^[A-Za-z0-9_-]*$")
     mimeType: str = Field(default="", max_length=100)
     size: int | None = Field(default=None, ge=0)
@@ -138,9 +142,9 @@ MAX_SENTENCES = 10000
 
 
 class RecordingMediaRequest(BaseModel):
-    """One language's audio: a file the user saved through Media on their own
-    Google Drive (shared with anyone with the link), and where its texts and
-    timings come from.
+    """One language's audio: a file saved through Media in a shared source of
+    the group (`source_id` and `source_key`; older versions sent a Google Drive
+    `drive_id` instead), and where its texts and timings come from.
 
     mode "ai":     transcribed by the server (if the group allows and quotas permit).
     mode "manual": `start_ms` (and optionally `end_ms`) for every sentence of the
@@ -149,7 +153,9 @@ class RecordingMediaRequest(BaseModel):
                    is the next sentence's start, or the end of the audio.
     """
 
-    drive_id: str = Field(min_length=1, max_length=200)
+    source_id: str | None = Field(default=None, max_length=64)
+    source_key: str | None = Field(default=None, max_length=1024)
+    drive_id: str | None = Field(default=None, max_length=200)
     media_kind: Literal["audio", "video"] = "audio"
     mime_type: str | None = Field(default=None, max_length=100)
     file_name: str | None = Field(default=None, max_length=300)
@@ -217,3 +223,25 @@ class CreateNotificationRequest(BaseModel):
     privilegeTo: int | None = None
     datetimeFrom: str | None = Field(default=None, max_length=40)  # ISO-8601; without zone = UTC
     datetimeTo: str | None = Field(default=None, max_length=40)
+
+
+# --- Shared sources (routes/sources.py) ---
+
+class SourceRequest(BaseModel):
+    """An S3-compatible bucket for groups. On a change, an empty
+    `secret_access_key` keeps the one saved before."""
+
+    name: str = Field(min_length=1, max_length=100)
+    endpoint_url: str = Field(min_length=8, max_length=500, pattern=r"^https?://\S+$")
+    access_key_id: str = Field(min_length=1, max_length=200)
+    secret_access_key: str = Field(default="", max_length=500)
+    bucket: str = Field(min_length=1, max_length=255)
+    region: str = Field(default="auto", max_length=64)
+    addressing_style: Literal["path", "virtual"] = "path"
+    groups: list[str] = Field(default_factory=list, max_length=500)
+
+
+class SourceTestRequest(SourceRequest):
+    """Settings to try; with `id`, a missing secret is taken from that source."""
+
+    id: str | None = Field(default=None, max_length=64)

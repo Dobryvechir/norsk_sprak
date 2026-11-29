@@ -6,15 +6,15 @@ import '../l10n/l10n.dart';
 import '../models/entities.dart';
 import '../services/api.dart';
 import '../services/chat_api.dart';
-import '../services/drive_auth.dart';
 import '../services/notifications.dart';
+import '../services/sources/sources.dart';
 import '../widgets/notification_view.dart';
 import 'admin_menu_screen.dart';
 import 'books_screen.dart';
 import 'chat_screen.dart';
 import 'documents_screen.dart';
-import 'groups_screen.dart';
 import 'media_screen.dart';
+import 'records_screen.dart';
 import 'saved_chapters_screen.dart';
 import 'settings_screen.dart';
 /// Main menu shown right after login.
@@ -62,7 +62,7 @@ class _MenuScreenState extends State<MenuScreen> {
   /// After a fatal notification: logs out and leaves - the web app goes to the company site,
   /// Android closes; where an app can't close itself (iOS) the login page is shown.
   Future<void> exitApp() async {
-    DriveAuth.instance.signOut();
+    Sources.instance.clear();
     await widget.api.logout();
     if (kIsWeb) {
       try { if (await launchUrl(exitUrl, webOnlyWindowName: '_self')) return; } catch (_) {}
@@ -97,7 +97,7 @@ class _MenuScreenState extends State<MenuScreen> {
     setState(() => openingShop = false);
     if (error != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
   }
-  Future<void> logout() async { locationResponder.stop(); DriveAuth.instance.signOut(); await widget.api.logout(); widget.onLogout(); }
+  Future<void> logout() async { locationResponder.stop(); Sources.instance.clear(); await widget.api.logout(); widget.onLogout(); }
   Widget entry(IconData icon, String label, VoidCallback onTap) => Card(child: ListTile(
     leading: Icon(icon), title: Text(label), trailing: const Icon(Icons.chevron_right), onTap: onTap));
   @override Widget build(BuildContext context) => fatal != null ? FatalNotificationView(notification: fatal!, onExit: exitApp) : Scaffold(
@@ -109,12 +109,11 @@ class _MenuScreenState extends State<MenuScreen> {
         leading: const Icon(Icons.cloud_off), title: Text(context.tr('offlineMode')),
         trailing: IconButton(tooltip: context.tr('refresh'), onPressed: loadGroups, icon: const Icon(Icons.refresh)))),
       if (widget.api.canChangeToPro(groups)) entry(Icons.workspace_premium, context.tr('menuChangeToPro'), changeToPro),
-      entry(Icons.headphones, context.tr('menuRecords'), () => open(GroupsScreen(api: widget.api))),
+      entry(Icons.headphones, context.tr('menuRecords'), () => open(RecordsScreen(api: widget.api))),
       entry(Icons.menu_book, context.tr('menuBooks'), () => open(BooksScreen(api: widget.api))),
-      // Documents are kept on this device; only their synchronization needs Google Drive.
-      entry(Icons.folder_copy, context.tr('menuDocuments'), () => open(const DocumentsScreen())),
-      // Media works with the user's own Google Drive; its first Drive call opens Google's sign-in when needed.
-      entry(Icons.perm_media, context.tr('menuMedia'), () => open(const MediaScreen())),
+      // Documents and Media: on this device (Local), in a private source or in a shared one.
+      entry(Icons.folder_copy, context.tr('menuDocuments'), () => open(DocumentsScreen(api: widget.api))),
+      entry(Icons.perm_media, context.tr('menuMedia'), () => open(MediaScreen(api: widget.api))),
       entry(Icons.download_done, context.tr('menuSaved'), () => open(SavedChaptersScreen(api: widget.api))),
       entry(Icons.chat_bubble_outline, context.tr('menuChat'), () => open(ChatScreen(api: widget.api))),
       entry(Icons.settings, context.tr('menuSettings'), () => open(SettingsScreen(api: widget.api))),

@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     # Largest audio upload accepted, in megabytes.
     max_upload_mb: int = 150
 
+    # Largest file passed on to a shared source (S3) in one upload, in megabytes.
+    source_upload_max_mb: int = 2048
+
     # Web origins allowed to call the API from a browser (CORS), comma-separated.
     # An entry is a full origin ("https://app.example.com") or a bare host name
     # ("localhost"), which allows that host over http/https on any port.

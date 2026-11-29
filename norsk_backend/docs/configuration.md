@@ -10,13 +10,14 @@ win over `.env`. Defined in `app/config.py`. Copy `.env.example` to start.
 | `DATA_DIR` | `./data` | Where metadata (JSON mode), audio (local mode), temp and cache files go. |
 | `METADATA_BACKEND` | `json` | `json` (files) or anything else = PostgreSQL. |
 | `DATABASE_URL` | | PostgreSQL connection string, e.g. `postgresql://user:pass@localhost/norsk`. |
-| `AUDIO_BACKEND` | `local` | `local` (disk) or anything else = Google Drive. |
+| `AUDIO_BACKEND` | `local` | `local` (disk) or anything else = Google Drive (the server's own storage, e.g. Bible audio; the app's files are in sources). |
 | `GOOGLE_DRIVE_CREDENTIALS_FILE` | | Path to an OAuth *authorized user* JSON file. |
 | `GOOGLE_DRIVE_ROOT_FOLDER_ID` | | Drive folder ID to upload into. |
 | `OPENAI_API_KEY` | | Needed by the worker to transcribe. Shared by all groups. |
 | `BOOTSTRAP_ADMIN_EMAIL` | | With the password below, creates the first system admin at startup if that email doesn't exist yet. |
 | `BOOTSTRAP_ADMIN_PASSWORD` | | ≥ 12 characters. Remove both after the first start. |
 | `MAX_UPLOAD_MB` | `150` | Largest accepted upload. |
+| `SOURCE_UPLOAD_MAX_MB` | `2048` | Largest file accepted for a shared source (streamed to the bucket, never kept here). |
 | `ALLOWED_ORIGINS` | *(none)* | Comma-separated web origins allowed to call the API from a browser (CORS), e.g. `localhost,https://app.example.com`. A full origin must match exactly; a bare host such as `localhost` allows it over http/https on any port. Empty = no browser origins allowed (mobile/desktop apps don't need CORS). |
 | `PUBLIC_BASE_URL` | *(from the request)* | Public address of the server, e.g. `https://norsk.example.com/` (include a proxy prefix). Used for the link in the verification email and the Vipps return URL. **Set it in production.** |
 | `SMTP_HOST` | | SMTP server for the verification email. Empty = no email is sent; the link is written to the log. |

@@ -15,11 +15,12 @@ without audio (a translation). Sentence i means the same sentence in every
 language; audio[lang]["start_ms"][i] / ["end_ms"][i] is where it is spoken in
 that language's audio.
 
-Audio is never uploaded to us: it is an audio or video file the user saved
-through Media on their own Google Drive, shared with anyone with the link, and
-referred to by "drive_id" (see drive_media.py). Older entries have "audio_key"
-(our own storage, AUDIO_BACKEND), and book chapters may have a "url", which
-takes priority. See docs/data-model.md.
+Audio is an audio or video file saved through Media in a shared source of
+the group (an S3 bucket, see sources.py), referred to by "source_id" and
+"source_key"; we read it from there and never keep it. Older entries have a
+"drive_id" (a file on the uploader's Google Drive shared with anyone with the
+link, see drive_media.py) or an "audio_key" (our own storage, AUDIO_BACKEND),
+and book chapters may have a "url", which takes priority. See docs/data-model.md.
 
 Texts and timings come either from the user ("timing": "manual", status
 "ready" at once) or from AI transcription ("timing": "ai"), which only groups
@@ -45,6 +46,7 @@ from fastapi import APIRouter, Depends, Header
 from fastapi.responses import FileResponse, RedirectResponse
 
 from ..chat import display_name
+from .. import sources
 from ..drive_media import check_drive_id, media_duration, stream_response
 from ..helpers import LANGUAGES, fail, new_id, utc_now_iso
 from ..quotas import ai_allowance, check_ai_quota, check_share_quota, share_allowance
@@ -52,6 +54,7 @@ from ..repository import repo
 from ..schemas import NewRecordingRequest, RecordingMediaRequest, SentenceEditRequest
 from ..security import ADMIN, UPLOADER, current_user, get_membership, require_role
 from ..storage import get_storage
+from ..transcription import get_duration
 
 router = APIRouter()
 
@@ -71,6 +74,11 @@ def audio_response(entry, name, lang, range_header=None):
     file is served from the configured storage."""
     if entry.get("url"):
         return RedirectResponse(entry["url"], status_code=307)
+    if entry.get("source_id"):
+        source = repo.get("sources", entry["source_id"])
+        if not source:
+            fail(404, "The source of this audio no longer exists")
+        return sources.stream_file(source, entry["source_key"], range_header, entry.get("mime_type"))
     if entry.get("drive_id"):
         return stream_response(entry["drive_id"], range_header, entry.get("mime_type"))
     if not entry.get("audio_key"):
@@ -83,8 +91,8 @@ def audio_response(entry, name, lang, range_header=None):
 
 
 def delete_stored_audio(entry):
-    """Remove the file of an entry kept in our own storage. Drive files are the
-    user's own and are never deleted."""
+    """Remove the file of an entry kept in our own storage. Files in a source
+    (or on the user's Google Drive) belong to Media there and are never deleted."""
     if entry and entry.get("audio_key"):
         get_storage().delete(entry["audio_key"])
 
@@ -185,9 +193,36 @@ def manual_timing(data: RecordingMediaRequest, lang, seconds) -> tuple[list, lis
     return starts, ends, sentences
 
 
+def media_location(gid, data: RecordingMediaRequest) -> tuple[dict, float]:
+    """Check where the media is and measure it: (fields for the audio entry,
+    its length in seconds). A file in a shared source must be in one of the
+    group's sources; a Google Drive file (older apps) must be shared by link."""
+    if data.source_id or data.source_key:
+        source = repo.get("sources", data.source_id or "")
+        if not source or gid not in source.get("groups", []):
+            fail(422, "This source is not one of the group's shared sources")
+        key = sources.check_key(data.source_key or "")
+        info = sources.file_info(source, key)
+        if info is None:
+            fail(422, "The media file was not found in the source")
+        try:
+            # ffprobe doubles as a check that the file really is audio/video.
+            seconds = get_duration(sources.presigned_url(source, key))
+        except Exception:
+            fail(422, "Could not read the media file in the source")
+        return {"source_id": source["id"], "source_key": key, "size_bytes": info["size"] or data.size_bytes,
+                "mime_type": data.mime_type or info.get("mime_type")}, seconds
+    if not data.drive_id:
+        fail(422, "Give the media's source_id and source_key")
+    check_drive_id(data.drive_id)
+    # ffprobe doubles as a check that the file really is audio/video and is shared.
+    seconds = media_duration(data.drive_id)
+    return {"drive_id": data.drive_id, "size_bytes": data.size_bytes, "mime_type": data.mime_type}, seconds
+
+
 def receive_media(gid, recording_id, lang, user, membership, data: RecordingMediaRequest, save,
                   share=False, translate_to=()) -> dict:
-    """Shared steps: check the Drive file and the texts or the AI quota, and call
+    """Shared steps: check the media file and the texts or the AI quota, and call
     `save(entry, sentences)` with the new audio entry and the sentences to set
     (language -> texts; empty for AI). Returns the entry.
 
@@ -197,9 +232,7 @@ def receive_media(gid, recording_id, lang, user, membership, data: RecordingMedi
     share limit. `translate_to`: (AI) languages to translate the sentences into.
     """
     check_language(lang)
-    check_drive_id(data.drive_id)
-    # ffprobe doubles as a check that the file really is audio/video and is shared.
-    seconds = media_duration(data.drive_id)
+    location, seconds = media_location(gid, data)
     if seconds <= 0 or seconds > MAX_DURATION_SECONDS:
         fail(422, "Invalid duration (maximum 90 minutes)")
     manual = data.mode == "manual"
@@ -211,11 +244,9 @@ def receive_media(gid, recording_id, lang, user, membership, data: RecordingMedi
         if not manual:
             check_ai_quota(gid, user, membership, seconds)
         entry = {
-            "drive_id": data.drive_id,
+            **location,
             "media_kind": data.media_kind,
-            "mime_type": data.mime_type,
             "file_name": data.file_name,
-            "size_bytes": data.size_bytes,
             "timing": data.mode,
             "status": "ready" if manual else "pending",
             "error": None,
@@ -251,7 +282,7 @@ def get_share_allowance(gid: str, user=Depends(current_user)):
 
 @router.post("/api/groups/{gid}/recordings", status_code=202)
 def create_recording(gid: str, data: NewRecordingRequest, user=Depends(current_user)):
-    """Create a recording from a media file on the user's Google Drive, spoken
+    """Create a recording from a media file in a shared source of the group, spoken
     in `language`. With mode "manual" (the user's own texts) any member may
     share it, within the group's share limit. With mode "ai" (uploaders and
     admins) it is queued for transcription and translation into `translations`,
@@ -382,8 +413,8 @@ def edit_sentence(rid: str, lang: str, index: int, data: SentenceEditRequest, us
 
 @router.delete("/api/recordings/{rid}")
 def delete_recording(rid: str, user=Depends(current_user)):
-    """Delete the recording, and its audio files kept in our storage (files on
-    the user's Google Drive stay there). Its author, group admins and system admins."""
+    """Delete the recording, and its audio files kept in our storage (media in
+    a source or on Google Drive stays there). Its author, group admins and system admins."""
     recording = get_recording_for(user, rid)
     if not can_manage(user, get_membership(user, recording["group_id"]), recording):
         fail()

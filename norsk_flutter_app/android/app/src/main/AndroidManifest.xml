@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- The server and Google Drive (Media) are reached over the network. -->
+    <!-- The server and the storage sources (S3) are reached over the network. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Media: taking pictures, recording video and audio. -->
     <uses-permission android:name="android.permission.CAMERA"/>

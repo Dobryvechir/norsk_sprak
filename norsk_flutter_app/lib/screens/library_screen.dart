@@ -4,6 +4,7 @@ import '../models/entities.dart';
 import '../services/api.dart';
 import '../services/offline_chapters.dart';
 import '../services/settings.dart';
+import '../services/sources/sources.dart';
 import 'books_screen.dart';
 import 'chapter_player_screen.dart';
 import 'notifications_admin_screen.dart' show formatDateTime;
@@ -15,10 +16,11 @@ import 'recording_media_screen.dart';
 /// - being processed: the user's own recordings still queued for AI (or failed), with retry and remove;
 /// - shared in the group and not saved here: download, and remove from the server for its author,
 ///   group admins and system admins.
-/// A recording both shared and saved here is shown only among the saved ones.
+/// A recording both shared and saved here is shown only among the saved ones. New recordings use media
+/// in [source], the group's shared source chosen under Records.
 class LibraryScreen extends StatefulWidget {
-  final Api api; final StudyGroup group;
-  const LibraryScreen({super.key, required this.api, required this.group});
+  final Api api; final StudyGroup group; final SharedSource source;
+  const LibraryScreen({super.key, required this.api, required this.group, required this.source});
   @override State<LibraryScreen> createState() => _LibraryScreenState();
 }
 
@@ -51,7 +53,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   void showError(Object e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(readableError(e)))); }
 
   Future<void> create() async {
-    final changed = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => RecordingMediaScreen(api: widget.api, group: widget.group)));
+    final changed = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => RecordingMediaScreen(api: widget.api, group: widget.group, source: widget.source)));
     if (changed == true) await refresh();
   }
 
@@ -116,7 +118,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           if (local == null) const LinearProgressIndicator()
           else if (localError != null) note(readableError(localError!), error: true)
           else if (saved.isEmpty) note(context.tr('noLocalRecordings')),
-          for (final r in saved) _RecordingCard(recording: r, badge: serverIds.contains(r.id) ? 'alsoShared' : 'onlyOnDevice', actions: [
+          for (final r in saved) RecordingCard(recording: r, badge: serverIds.contains(r.id) ? 'alsoShared' : 'onlyOnDevice', actions: [
             IconButton(tooltip: context.tr('removeLocal'), onPressed: () => removeLocal(r), icon: const Icon(Icons.delete_outline)),
             if (serverIds.contains(r.id)) _progressOr(r, OutlinedButton.icon(onPressed: () => download(r),
               icon: const Icon(Icons.sync), label: Text(context.tr('updateFromServer')))),
@@ -126,7 +128,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
           if (processing.isNotEmpty) ...[
             heading('recordingsProcessing', Icons.hourglass_top),
-            for (final r in processing) _RecordingCard(recording: r, status: [
+            for (final r in processing) RecordingCard(recording: r, status: [
               for (final e in r.audio.entries) '${e.key.toUpperCase()}: ${context.trStatus(e.value.status)}'
                 '${e.value.error == null ? '' : ' – ${e.value.error}'}'].join('\n'), actions: [
               if (canManage(r)) IconButton(tooltip: context.tr('removeFromServer'), onPressed: () => removeFromServer(r), icon: const Icon(Icons.delete_outline)),
@@ -139,7 +141,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           if (serverError != null) note(context.tr('sharedUnavailable', {'error': readableError(serverError!)}), error: true)
           else if (server == null) const LinearProgressIndicator()
           else if (shared.isEmpty) note(context.tr('noSharedRecordings')),
-          for (final r in shared) _RecordingCard(recording: r, actions: [
+          for (final r in shared) RecordingCard(recording: r, actions: [
             if (canManage(r)) IconButton(tooltip: context.tr('removeFromServer'), onPressed: () => removeFromServer(r), icon: const Icon(Icons.delete_outline)),
             _progressOr(r, FilledButton.tonalIcon(onPressed: () => download(r), icon: const Icon(Icons.download), label: Text(context.tr('download')))),
           ]),
@@ -156,15 +158,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 }
 
-/// A recording's name, approximate size, date and time, author and audio languages, then [actions].
-class _RecordingCard extends StatelessWidget {
+/// A recording's name, approximate size, date and time, author and audio languages, then [actions] (also used by OwnLibraryScreen).
+class RecordingCard extends StatelessWidget {
   final Recording recording;
   final List<Widget> actions;
   /// A key of a short note under the details, e.g. whether it is also shared.
   final String? badge;
   /// The state of each audio (recordings being processed).
   final String? status;
-  const _RecordingCard({required this.recording, required this.actions, this.badge, this.status});
+  const RecordingCard({super.key, required this.recording, required this.actions, this.badge, this.status});
   @override Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final info = recording.info;

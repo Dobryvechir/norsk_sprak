@@ -1,23 +1,23 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../l10n/l10n.dart';
-import '../services/google_drive.dart';
+import '../services/media_library.dart';
 import '../services/media_store.dart';
 
-/// Asks for a name for newly captured [media], then saves it to Google Drive: the media into
-/// `/media/<kind.folder>/<name>`, then its icon into `/media/<kind.iconFolder>/<name>` (creating
-/// folders as needed). On an error the dialog stays open with the error shown. When both are saved,
-/// or on Cancel, the local copy is deleted. Returns true when saved.
-Future<bool> showMediaSaveDialog(BuildContext context, GoogleDrive drive, LocalMedia media, {Duration? duration}) async {
+/// Asks for a name for newly captured [media], then saves it in [library]'s source: the media as
+/// `media/<kind.folder>/<name><extension>`, then its icon as `media/<kind.iconFolder>/<same file name>`.
+/// On an error the dialog stays open with the error shown. When both are saved, or on Cancel, the local
+/// copy is deleted. Returns true when saved.
+Future<bool> showMediaSaveDialog(BuildContext context, MediaLibrary library, LocalMedia media, {Duration? duration}) async {
   final saved = await showDialog<bool>(context: context, barrierDismissible: false,
-    builder: (_) => _MediaSaveDialog(drive: drive, media: media, duration: duration));
+    builder: (_) => _MediaSaveDialog(library: library, media: media, duration: duration));
   await media.delete(); // in case the dialog was closed some other way
   return saved ?? false;
 }
 
 class _MediaSaveDialog extends StatefulWidget {
-  final GoogleDrive drive; final LocalMedia media; final Duration? duration;
-  const _MediaSaveDialog({required this.drive, required this.media, this.duration});
+  final MediaLibrary library; final LocalMedia media; final Duration? duration;
+  const _MediaSaveDialog({required this.library, required this.media, this.duration});
   @override State<_MediaSaveDialog> createState() => _MediaSaveDialogState();
 }
 
@@ -27,14 +27,14 @@ class _MediaSaveDialogState extends State<_MediaSaveDialog> {
   bool saving = false;
   double? progress;
   String? error;
-  /// The media already uploaded by an earlier Save whose icon then failed: (name, file id).
-  (String, String)? uploaded;
+  /// The media already saved by an earlier Save whose icon then failed.
+  MediaItem? uploaded;
 
   @override void dispose() { name.dispose(); super.dispose(); }
 
   String? validate(String text) {
     if (text.isEmpty) return context.tr('mediaNameRequired');
-    if (text.contains('/') || text.contains(r'\')) return context.tr('mediaNameInvalid');
+    if (text.contains('/') || text.contains(r'\') || text.startsWith('.')) return context.tr('mediaNameInvalid');
     return null;
   }
 
@@ -42,34 +42,35 @@ class _MediaSaveDialogState extends State<_MediaSaveDialog> {
     final text = name.text.trim();
     final invalid = validate(text);
     if (invalid != null) { setState(() => error = invalid); return; }
-    final kind = widget.media.kind, drive = widget.drive;
+    final library = widget.library;
     setState(() { saving = true; error = null; progress = null; });
     try {
       // Renamed after a half-finished save: start over under the new name.
       final previous = uploaded;
-      if (previous != null && previous.$1 != text) { await drive.delete(previous.$2); uploaded = null; }
-      if (uploaded == null) {
-        if (await drive.mediaExists(kind, text)) throw DriveException(trNow('mediaNameExists', {'name': text}));
-        final folderId = (await drive.mediaFolder(kind, create: true))!;
-        final id = await drive.uploadMedia(folderId, text, widget.media,
+      if (previous != null && previous.name != text) { await library.source.delete(previous.key); uploaded = null; }
+      var item = uploaded;
+      if (item == null) {
+        if (await library.nameTaken(widget.media.kind, text)) throw StateError(trNow('mediaNameExists', {'name': text}));
+        item = MediaLibrary.itemFor(widget.media, text);
+        await library.saveMedia(item, widget.media,
           onProgress: (sent, total) { if (mounted && total > 0) setState(() => progress = sent / total); });
-        uploaded = (text, id);
+        uploaded = item;
       }
       if (mounted) setState(() => progress = null);
       final (iconBytes, iconType) = await icon;
-      await drive.uploadBytes((await drive.iconFolder(kind, create: true))!, text, iconType, iconBytes);
+      await library.saveIcon(item, iconBytes, iconType);
       await widget.media.delete();
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
-      if (mounted) setState(() { saving = false; progress = null; error = e is DriveException ? e.message : '$e'; });
+      if (mounted) setState(() { saving = false; progress = null; error = e is StateError ? e.message : MediaLibrary.message(e); });
     }
   }
 
-  /// Removes the local copy, and what a half-finished save left on Drive.
+  /// Removes the local copy, and what a half-finished save left in the source.
   Future<void> cancel() async {
     setState(() => saving = true);
     final previous = uploaded;
-    if (previous != null) { try { await widget.drive.delete(previous.$2); } catch (_) {} }
+    if (previous != null) { try { await widget.library.source.delete(previous.key); } catch (_) {} }
     await widget.media.delete();
     if (mounted) Navigator.pop(context, false);
   }

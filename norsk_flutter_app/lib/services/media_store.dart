@@ -10,8 +10,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'media_web.dart' as browser;
 
-/// The three kinds of media, each kept on Google Drive in `/media/<folder>/<name>` with its icon in
-/// `/media/<iconFolder>/<name>`.
+/// The three kinds of media, each kept in a source (see MediaLibrary) as `media/<folder>/<name>` with its
+/// icon in `media/<iconFolder>/<name>`.
 enum MediaKind {
   picture('pictures', 'picture_icon', Icons.photo, 'image/jpeg'),
   video('videos', 'video_icon', Icons.videocam, 'video/mp4'),
@@ -59,7 +59,7 @@ class LocalMedia {
 /// Where Media keeps its temporary files: `<temp>/norsk_media` (in memory on web).
 class MediaTemp {
   static final _items = <LocalMedia>{};
-  /// Files downloaded for viewing, by `<kind>/<name>`, so viewing again needs no new download.
+  /// Files downloaded for viewing, by `<source id>/<key>`, so viewing again needs no new download.
   static final _viewed = <String, LocalMedia>{};
 
   static Future<Directory> _dir() async {
@@ -94,21 +94,21 @@ class MediaTemp {
     return _add(LocalMedia._(kind, type, path: path));
   }
 
-  /// The copy of [kind] [name] downloaded earlier for viewing, if it is still here.
-  static LocalMedia? viewed(MediaKind kind, String name) {
-    final m = _viewed['${kind.name}/$name'];
+  /// The copy of file [key] of source [sourceId] downloaded earlier for viewing, if it is still here.
+  static LocalMedia? viewed(String sourceId, String key) {
+    final m = _viewed['$sourceId/$key'];
     return m == null || m.deleted ? null : m;
   }
 
   /// Keeps a downloaded copy for viewing: written to a file, or on web kept in memory.
-  static Future<LocalMedia> saveViewed(MediaKind kind, String name, String mimeType, {Uint8List? bytes, String? path}) async {
+  static Future<LocalMedia> saveViewed(String sourceId, String key, MediaKind kind, String mimeType, {Uint8List? bytes, String? path}) async {
     final m = _add(LocalMedia._(kind, mimeType, path: path, bytes: bytes));
-    await _viewed.remove('${kind.name}/$name')?.delete();
-    _viewed['${kind.name}/$name'] = m;
+    await _viewed.remove('$sourceId/$key')?.delete();
+    _viewed['$sourceId/$key'] = m;
     return m;
   }
 
-  static Future<void> forgetViewed(MediaKind kind, String name) async => _viewed.remove('${kind.name}/$name')?.delete();
+  static Future<void> forgetViewed(String sourceId, String key) async => _viewed.remove('$sourceId/$key')?.delete();
 
   /// Removes every temporary Media file (called when leaving Media).
   static Future<void> clearAll() async {
@@ -127,6 +127,15 @@ String mimeTypeFor(String fileName, MediaKind kind) => switch (p.extension(fileN
   '.mp4' => 'video/mp4', '.mov' => 'video/quicktime', '.webm' => kind == MediaKind.audio ? 'audio/webm' : 'video/webm',
   '.m4a' || '.aac' => 'audio/mp4', '.ogg' || '.opus' => 'audio/ogg', '.wav' => 'audio/wav', '.mp3' => 'audio/mpeg',
   _ => kind.defaultMimeType,
+};
+
+/// A file extension for [mimeType], so the platform players recognise the file ('' when unknown).
+String extensionFor(String mimeType) => switch (mimeType.split(';').first.trim()) {
+  'image/jpeg' => '.jpg', 'image/png' => '.png', 'image/heic' => '.heic', 'image/webp' => '.webp',
+  'video/mp4' => '.mp4', 'video/quicktime' => '.mov', 'video/webm' => '.webm',
+  'audio/mp4' || 'audio/x-m4a' || 'audio/aac' => '.m4a', 'audio/webm' => '.webm', 'audio/ogg' => '.ogg',
+  'audio/wav' || 'audio/x-wav' => '.wav', 'audio/mpeg' => '.mp3',
+  _ => '',
 };
 
 /// An icon for [media]: a small copy of a picture, a frame of a video, or for audio (and whenever a
