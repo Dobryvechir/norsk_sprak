@@ -185,7 +185,8 @@ class _AudioViewState extends State<_AudioView> {
     const white = Colors.white;
     final max = duration.inMilliseconds.toDouble();
     final value = (dragging ?? position.inMilliseconds.toDouble()).clamp(0.0, max > 0 ? max : 0.0);
-    return Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: Padding(padding: const EdgeInsets.all(24),
+    // Scrollable so the fixed-size content never overflows a short window (landscape phone, resized desktop window).
+    return Center(child: SingleChildScrollView(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: Padding(padding: const EdgeInsets.all(24),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         const Icon(Icons.graphic_eq, size: 120, color: white),
         const SizedBox(height: 16),
@@ -201,6 +202,6 @@ class _AudioViewState extends State<_AudioView> {
             onPressed: () => player.playing ? player.pause() : player.play(),
             icon: Icon(player.playing ? Icons.pause_circle : Icons.play_circle)),
         ],
-      ]))));
+      ])))));
   }
 }
