@@ -21,7 +21,8 @@ class SyncReport {
 /// `document/sheets`) with the same folders of another source ([remote]):
 /// - only here → copied there; only there → copied here;
 /// - on both with the same size → left alone; with different sizes → a [SyncConflict], left alone.
-/// Only files with the folder's extensions count. Nothing is ever deleted.
+/// Files in subfolders count too (their names are paths), and an empty folder on one side only is
+/// created on the other. Only files with the folder's extensions count. Nothing is ever deleted.
 class DocumentSync {
   DocumentSync(this.remote, this.local);
   final DocumentStore remote, local;
@@ -64,6 +65,17 @@ class DocumentSync {
         report.downloaded++;
       } catch (e) { report.errors.add('${folder.path}/$name: $e'); }
       done++;
+    }
+    // Empty folders (the others came with their files): created on the side that lacks them.
+    for (final folder in DocFolder.values) {
+      try {
+        final here = await local.folders(folder), there = await remote.folders(folder);
+        for (final (from, to, store) in [(here, there, remote), (there, here, local)]) {
+          for (final path in from.difference(to)) {
+            if (!from.any((f) => f.startsWith('$path/'))) await store.createFolder(folder, path); // the deepest create the rest
+          }
+        }
+      } catch (e) { report.errors.add('${folder.path}: $e'); }
     }
     onProgress?.call(done, total, '');
     return report;

@@ -8,6 +8,7 @@ import '../widgets/source_selector.dart';
 import 'audio_record_screen.dart';
 import 'camera_capture_screen.dart';
 import 'media_list_screen.dart';
+import 'media_upload.dart';
 
 /// Media: pictures, videos and audio recorded here and kept in the chosen source (this device, a private
 /// bucket used directly, or a shared one through our server). The source last used is chosen again.
@@ -50,6 +51,7 @@ class _MediaScreenState extends State<MediaScreen> {
             entry(Icons.add_a_photo, 'mediaNewPicture', () => open(CameraCaptureScreen(library: library, kind: MediaKind.picture), fullscreen: true)),
             entry(Icons.videocam, 'mediaNewVideo', () => open(CameraCaptureScreen(library: library, kind: MediaKind.video), fullscreen: true)),
             entry(Icons.mic, 'mediaNewAudio', () => open(AudioRecordScreen(library: library), fullscreen: true)),
+            entry(Icons.upload_file, 'mediaUpload', () => uploadMedia(context, library)),
             const Divider(height: 24),
             entry(Icons.photo_library, 'mediaPictures', () => open(MediaListScreen(library: library, kind: MediaKind.picture))),
             entry(Icons.video_library, 'mediaVideos', () => open(MediaListScreen(library: library, kind: MediaKind.video))),

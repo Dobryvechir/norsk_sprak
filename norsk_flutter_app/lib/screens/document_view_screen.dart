@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:pdfrx/pdfrx.dart';
 import '../l10n/l10n.dart';
 import '../services/document_store.dart';
+import '../services/folders.dart';
 import '../services/xlsx_reader.dart';
 import '../widgets/full_view.dart';
 
@@ -37,13 +38,13 @@ class _DocumentViewScreenState extends State<DocumentViewScreen> {
           const SizedBox(width: 8),
           Flexible(child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(12)),
-            child: Text('$name  (${index + 1}/${widget.names.length})', maxLines: 1, overflow: TextOverflow.ellipsis,
+            child: Text('${baseName(name)}  (${index + 1}/${widget.names.length})', maxLines: 1, overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: white)))),
         ]))),
       ]));
     }
     return Scaffold(
-      appBar: AppBar(title: Text(name), leading: IconButton(tooltip: context.tr('close'), onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close))),
+      appBar: AppBar(title: Text(baseName(name)), leading: IconButton(tooltip: context.tr('close'), onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close))),
       body: widget.folder == DocFolder.pdf ? _PdfView(store: widget.store, name: name) : _SheetView(store: widget.store, name: name),
     );
   }

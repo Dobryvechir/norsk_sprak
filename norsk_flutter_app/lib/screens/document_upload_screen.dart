@@ -3,7 +3,9 @@ import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, Tar
 import 'package:flutter/material.dart';
 import '../l10n/l10n.dart';
 import '../services/document_store.dart';
+import '../services/folders.dart';
 import '../services/sources/source.dart';
+import '../widgets/folder_browser.dart';
 
 enum _Status { ready, unsupported, exists, saving, saved, failed }
 
@@ -31,6 +33,24 @@ class _DocumentUploadScreenState extends State<DocumentUploadScreen> {
   final picked = <_Picked>[];
   bool replace = false, busy = false;
   int done = 0, toSave = 0;
+  /// The subfolder the files go into, inside the folder of their kind (`''`: none).
+  String folder = '';
+
+  /// Where [p] is saved inside its kind's folder.
+  String target(_Picked p) => joinPath(folder, p.name);
+
+  /// Lets the user choose the subfolder: any subfolder of any kind, or a new one.
+  Future<void> chooseTarget() async {
+    try {
+      final folders = <String>{for (final f in DocFolder.values) ...await store.folders(f)};
+      if (!mounted) return;
+      final chosen = await chooseFolder(context, folders, folder,
+        fits: (path) => DocFolder.values.every((f) => DocumentStore.fits(f, '$path/$folderMarker')));
+      if (chosen == null || chosen == folder || !mounted) return;
+      setState(() => folder = chosen);
+      await checkExisting();
+    } catch (e) { showMessage(e is SourceException ? e.message : '$e'); }
+  }
 
   Future<void> pick() async {
     // On Android, FileType.custom turns extensions into MIME types that often don't match what the
@@ -57,7 +77,7 @@ class _DocumentUploadScreenState extends State<DocumentUploadScreen> {
   Future<void> checkExisting() async {
     for (final p in picked) {
       if (p.folder == null || p.status == _Status.saved || p.status == _Status.unsupported) continue;
-      final exists = await store.exists(p.folder!, p.name);
+      final exists = await store.exists(p.folder!, target(p));
       p.status = exists ? _Status.exists : _Status.ready;
     }
     if (mounted) setState(() {});
@@ -73,10 +93,12 @@ class _DocumentUploadScreenState extends State<DocumentUploadScreen> {
     for (final p in items) {
       setState(() { p.status = _Status.saving; p.error = null; });
       try {
+        final name = target(p);
+        if (!DocumentStore.fits(p.folder!, name)) throw StateError(trNow('folderTooLong'));
         final bytes = p.file.bytes;
         final path = kIsWeb ? null : p.file.path;
-        if (path != null) { await store.copyFile(p.folder!, p.name, path); }
-        else if (bytes != null) { await store.write(p.folder!, p.name, bytes); }
+        if (path != null) { await store.copyFile(p.folder!, name, path); }
+        else if (bytes != null) { await store.write(p.folder!, name, bytes); }
         else { throw StateError(trNow('docCannotRead')); }
         p.status = _Status.saved; saved++;
       } catch (e) {
@@ -99,6 +121,8 @@ class _DocumentUploadScreenState extends State<DocumentUploadScreen> {
       body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: Column(children: [
         Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 8), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(context.tr('docUploadHint'), style: theme.textTheme.bodyMedium),
+          const SizedBox(height: 12),
+          FolderField(folder: folder, onTap: busy ? null : chooseTarget),
           const SizedBox(height: 12),
           OutlinedButton.icon(onPressed: busy ? null : pick, icon: const Icon(Icons.folder_open), label: Text(context.tr('docChooseFiles'))),
           SwitchListTile(contentPadding: EdgeInsets.zero, value: replace, title: Text(context.tr('docReplace')),
@@ -138,7 +162,7 @@ class _DocumentUploadScreenState extends State<DocumentUploadScreen> {
       leading: Icon(folder?.icon ?? Icons.insert_drive_file_outlined),
       title: Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Text.rich(TextSpan(children: [
-        TextSpan(text: '${formatBytes(p.file.size)}${folder == null ? '' : '  →  ${folder.path}'}\n'),
+        TextSpan(text: '${formatBytes(p.file.size)}${folder == null ? '' : '  →  ${joinPath(folder.path, this.folder)}'}\n'),
         WidgetSpan(alignment: PlaceholderAlignment.middle, child: Icon(icon, size: 16, color: color)),
         TextSpan(text: ' $text', style: TextStyle(color: color)),
       ])),

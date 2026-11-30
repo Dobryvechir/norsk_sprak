@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:norsk_audio_groups/models/chat.dart';
 import 'package:norsk_audio_groups/models/entities.dart';
+import 'package:norsk_audio_groups/services/folders.dart';
 import 'package:norsk_audio_groups/services/media_library.dart';
 import 'package:norsk_audio_groups/services/media_store.dart';
 import 'package:norsk_audio_groups/services/sources/s3_client.dart';
@@ -90,14 +91,55 @@ void main() {
     const item = MediaItem(MediaKind.audio, 'Lesson 1.m4a');
     expect((item.key, item.iconKey, item.name, item.mimeType), ('media/audio/Lesson 1.m4a', 'media/audio_icon/Lesson 1.m4a', 'Lesson 1', 'audio/mp4'));
     await source.writeBytes(item.key, Uint8List(4), 'audio/mp4');
-    expect(await library.list(MediaKind.audio), isEmpty, reason: 'only items with an icon are listed');
+    expect((await library.list(MediaKind.audio)).items, isEmpty, reason: 'only items with an icon are listed');
     await library.saveIcon(item, Uint8List(2), 'image/png');
-    expect((await library.list(MediaKind.audio)).single.name, 'Lesson 1');
-    expect(await library.nameTaken(MediaKind.audio, 'Lesson 1'), isTrue);
-    expect(await library.nameTaken(MediaKind.video, 'Lesson 1'), isFalse);
+    expect((await library.list(MediaKind.audio)).items.single.name, 'Lesson 1');
+    expect(await library.nameTaken(MediaKind.audio, '', 'Lesson 1'), isTrue);
+    expect(await library.nameTaken(MediaKind.audio, 'Other', 'Lesson 1'), isFalse);
+    expect(await library.nameTaken(MediaKind.video, '', 'Lesson 1'), isFalse);
     expect((await library.info(item))?.size, 4);
     await library.delete(item);
     expect(source.files, isEmpty);
+  });
+
+  test('media library: folders, kept by their files or by a marker when empty', () async {
+    final source = MemorySource();
+    final library = MediaLibrary(source);
+    const item = MediaItem(MediaKind.picture, 'Trips/2024/Bergen.jpg');
+    expect((item.key, item.iconKey, item.name, item.fileName, item.folder),
+      ('media/pictures/Trips/2024/Bergen.jpg', 'media/picture_icon/Trips/2024/Bergen.jpg', 'Bergen', 'Bergen.jpg', 'Trips/2024'));
+    await library.saveIcon(item, Uint8List(2), 'image/png');
+    await library.saveIcon(const MediaItem(MediaKind.picture, 'Top.jpg'), Uint8List(2), 'image/png');
+    await library.createFolder(MediaKind.picture, 'Empty');
+    final listing = await library.list(MediaKind.picture);
+    expect(listing.items.map((i) => i.path), ['Trips/2024/Bergen.jpg', 'Top.jpg']);
+    expect(listing.folders, {'Trips', 'Trips/2024', 'Empty'});
+    expect(subfoldersOf(listing.folders, ''), ['Empty', 'Trips']);
+    expect(listing.itemsIn('').map((i) => i.name), ['Top']);
+    expect(listing.itemsIn('Trips/2024').map((i) => i.name), ['Bergen']);
+    expect((listing.isEmpty('Empty'), listing.isEmpty('Trips')), (true, false));
+    expect(await library.nameTaken(MediaKind.picture, 'Trips/2024', 'Bergen'), isTrue);
+    expect(await library.nameTaken(MediaKind.picture, 'Trips', 'Bergen'), isFalse);
+    await library.deleteFolder(MediaKind.picture, 'Empty');
+    expect((await library.list(MediaKind.picture)).folders, {'Trips', 'Trips/2024'});
+    expect(library.folderFits(MediaKind.picture, 'a' * 2000), isFalse);
+  });
+
+  test('an uploaded file goes into Media by its extension', () {
+    expect([for (final n in ['a.JPG', 'b.heic', 'c.mov', 'd.mp4', 'e.mp3', 'f.m4a', 'g.WAV', 'h.pdf', 'noext'])
+      mediaKindFor(n)], [MediaKind.picture, MediaKind.picture, MediaKind.video, MediaKind.video,
+        MediaKind.audio, MediaKind.audio, MediaKind.audio, null, null]);
+    expect(extensionFor(mimeTypeFor('x.gif', MediaKind.picture)), '.gif');
+  });
+
+  test('folder helpers', () {
+    expect((parentFolder('a/b/c.jpg'), parentFolder('c.jpg'), baseName('a/b/c.jpg')), ('a/b', '', 'c.jpg'));
+    expect(joinPath('', 'x'), 'x');
+    expect(joinPath('a', 'x'), 'a/x');
+    expect(foldersOf(['a/b/x.jpg', 'c/.folder', 'y.jpg', '.hidden/z.jpg']), {'a', 'a/b', 'c'});
+    expect([validPathPart('ok'), validPathPart('.x'), validPathPart('a/b'), validPathPart(' a'), validPathPart('')], [true, false, false, false, false]);
+    expect(folderEmpty('a', {'a', 'a/b'}, const []), isFalse);
+    expect(folderEmpty('a/b', {'a', 'a/b'}, const ['a/x.jpg']), isTrue);
   });
 
   test('the local source keeps files under their keys and lists by prefix', () async {

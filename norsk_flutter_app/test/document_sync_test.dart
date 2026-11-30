@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:norsk_audio_groups/services/doc_links.dart';
 import 'package:norsk_audio_groups/services/document_store.dart';
 import 'package:norsk_audio_groups/services/document_sync.dart';
+import 'package:norsk_audio_groups/services/folders.dart';
 import 'package:norsk_audio_groups/services/sources/source.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -13,8 +14,13 @@ import 'memory_source.dart';
 class MemoryDocumentStore extends DocumentStore {
   final docs = <String, Uint8List>{};
   String _key(DocFolder f, String name) => '${f.folder}/$name';
+  Iterable<(String, int)> _all(DocFolder folder) =>
+    [for (final e in docs.entries) if (e.key.startsWith('${folder.folder}/')) (e.key.substring(folder.folder.length + 1), e.value.length)];
   @override Future<List<DocEntry>> list(DocFolder folder) async => DocumentStore.sorted([
-    for (final e in docs.entries) if (e.key.startsWith('${folder.folder}/')) DocEntry(e.key.substring(folder.folder.length + 1), e.value.length)]);
+    for (final (name, size) in _all(folder)) if (DocumentStore.isDocument(folder, name)) DocEntry(name, size)]);
+  @override Future<Set<String>> folders(DocFolder folder) async => foldersOf([for (final (name, _) in _all(folder)) name]);
+  @override Future<void> createFolder(DocFolder folder, String path) async => docs[_key(folder, '$path/$folderMarker')] = Uint8List(0);
+  @override Future<void> deleteFolder(DocFolder folder, String path) async => docs.remove(_key(folder, '$path/$folderMarker'));
   @override Future<bool> exists(DocFolder folder, String name) async => docs.containsKey(_key(folder, name));
   @override Future<Uint8List> read(DocFolder folder, String name) async => docs[_key(folder, name)]!;
   @override Future<String?> filePath(DocFolder folder, String name) async => null;
@@ -48,19 +54,26 @@ void main() {
         await there.write(DocFolder.pdf, 'differs.pdf', bytes(12));
         await there.write(DocFolder.pdf, 'remote.pdf', bytes(4));         // only there → downloaded
         await remote.writeBytes('document/pdf/notes.txt', bytes(1), 'text/plain');     // wrong type → ignored
-        await remote.writeBytes('document/pdf/sub/x.pdf', bytes(1), 'application/pdf'); // in a subfolder → ignored
+        await remote.writeBytes('document/pdf/sub/x.pdf', bytes(1), 'application/pdf'); // in a subfolder → downloaded
+        await remote.writeBytes('document/pdf/.hidden/y.pdf', bytes(1), 'application/pdf'); // in a hidden folder → ignored
+        await store.write(DocFolder.pictures, 'Trips/2024/b.png', bytes(2));      // in a subfolder → uploaded
+        await store.createFolder(DocFolder.sheets, 'Empty/Inner');                // empty folder → created there
+        await there.createFolder(DocFolder.pdf, 'Remote empty');                  // and here
 
         final progress = <(int, int)>[];
         final report = await DocumentSync(there, store).run(onProgress: (d, t, _) => progress.add((d, t)));
 
         expect(report.errors, isEmpty);
-        expect((report.uploaded, report.downloaded, report.unchanged), (1, 1, 1));
+        expect((report.uploaded, report.downloaded, report.unchanged), (2, 2, 1));
         expect(report.conflicts.single.name, 'differs.pdf');
         expect((report.conflicts.single.localSize, report.conflicts.single.remoteSize), (10, 12));
-        expect(progress.last, (2, 2));
-        expect(remoteFiles(DocFolder.pictures), {'local.jpg': 3, 'same.png': 5});
+        expect(progress.last, (4, 4));
+        expect(remoteFiles(DocFolder.pictures), {'local.jpg': 3, 'same.png': 5, 'Trips/2024/b.png': 2});
+        expect(await store.read(DocFolder.pdf, 'sub/x.pdf'), bytes(1));
+        expect(await there.folders(DocFolder.sheets), {'Empty', 'Empty/Inner'});
+        expect(await store.folders(DocFolder.pdf), {'Remote empty', 'sub'});
         expect(remote.files['document/pictures/local.jpg']!.$2, 'image/jpeg');
-        expect((await store.list(DocFolder.pdf)).map((e) => (e.name, e.size)), [('differs.pdf', 10), ('remote.pdf', 4)]);
+        expect((await store.list(DocFolder.pdf)).map((e) => (e.name, e.size)), [('differs.pdf', 10), ('remote.pdf', 4), ('sub/x.pdf', 1)]);
         expect(await store.read(DocFolder.pdf, 'differs.pdf'), bytes(10), reason: 'a conflict changes nothing');
         expect(remoteFiles(DocFolder.pdf)['differs.pdf'], 12);
         if (tmp != null) {
@@ -70,7 +83,9 @@ void main() {
 
         // A second run finds everything in place.
         final again = await DocumentSync(there, store).run();
-        expect((again.uploaded, again.downloaded, again.unchanged, again.conflicts.length), (0, 0, 3, 1));
+        expect((again.uploaded, again.downloaded, again.unchanged, again.conflicts.length), (0, 0, 5, 1));
+        expect(remote.files.keys.where((k) => k.endsWith(folderMarker)).toSet(),
+          {'document/sheets/Empty/Inner/.folder', 'document/pdf/Remote empty/.folder'}, reason: 'no markers for folders with files');
       } finally {
         await tmp?.delete(recursive: true);
       }
@@ -94,6 +109,16 @@ void main() {
       expect((await store.list(DocFolder.sheets)).map((e) => (e.name, e.size)), [('A.xlsx', 3), ('b.xlsx', 2)]);
       await store.delete(DocFolder.sheets, 'A.xlsx');
       expect(await store.exists(DocFolder.sheets, 'A.xlsx'), isFalse);
+      // Folders are real folders, at any depth.
+      await store.write(DocFolder.sheets, 'Year/Term 1/c.xlsx', bytes(4));
+      await store.createFolder(DocFolder.sheets, 'Empty');
+      expect(File(p.join(tmp.path, 'document', 'sheets', 'Year', 'Term 1', 'c.xlsx')).existsSync(), isTrue);
+      expect((await store.list(DocFolder.sheets)).map((e) => (e.name, e.folder, e.fileName)),
+        [('b.xlsx', '', 'b.xlsx'), ('Year/Term 1/c.xlsx', 'Year/Term 1', 'c.xlsx')]);
+      expect(await store.folders(DocFolder.sheets), {'Year', 'Year/Term 1', 'Empty'});
+      await store.deleteFolder(DocFolder.sheets, 'Empty');
+      await expectLater(store.deleteFolder(DocFolder.sheets, 'Year'), throwsA(isA<FileSystemException>()), reason: 'only an empty folder');
+      expect(await store.folders(DocFolder.sheets), {'Year', 'Year/Term 1'});
     } finally {
       await tmp.delete(recursive: true);
     }

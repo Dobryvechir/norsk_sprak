@@ -94,6 +94,19 @@ class MediaTemp {
     return _add(LocalMedia._(kind, type, path: path));
   }
 
+  /// Takes a file chosen on this device for uploading, of [kind]: a copy of the file at [path] (the
+  /// user's own file is left alone), or on web its [bytes].
+  static Future<LocalMedia> importFile(MediaKind kind, String fileName, {String? path, Uint8List? bytes}) async {
+    final type = mimeTypeFor(fileName, kind);
+    if (kIsWeb || path == null) {
+      if (bytes == null) throw StateError('No data for $fileName');
+      return _add(LocalMedia._(kind, type, bytes: bytes));
+    }
+    final target = await newPath(p.extension(fileName).toLowerCase());
+    await File(path).copy(target);
+    return _add(LocalMedia._(kind, type, path: target));
+  }
+
   /// The copy of file [key] of source [sourceId] downloaded earlier for viewing, if it is still here.
   static LocalMedia? viewed(String sourceId, String key) {
     final m = _viewed['$sourceId/$key'];
@@ -121,9 +134,25 @@ class MediaTemp {
   }
 }
 
+/// The extensions (lower case, with the dot) of the files that can be uploaded into Media, by kind.
+const uploadExtensions = {
+  MediaKind.picture: ['.jpg', '.jpeg', '.png', '.heic', '.webp', '.gif'],
+  MediaKind.video: ['.mp4', '.mov', '.webm'],
+  MediaKind.audio: ['.m4a', '.aac', '.mp3', '.ogg', '.opus', '.wav'],
+};
+
+/// The kind of an uploaded file named [fileName], by its extension; null when Media can't keep it.
+MediaKind? mediaKindFor(String fileName) {
+  final ext = p.extension(fileName).toLowerCase();
+  for (final MapEntry(key: kind, value: extensions) in uploadExtensions.entries) {
+    if (extensions.contains(ext)) return kind;
+  }
+  return null;
+}
+
 /// The media type of [fileName] from its extension, or [kind]'s default.
 String mimeTypeFor(String fileName, MediaKind kind) => switch (p.extension(fileName).toLowerCase()) {
-  '.jpg' || '.jpeg' => 'image/jpeg', '.png' => 'image/png', '.heic' => 'image/heic', '.webp' => 'image/webp',
+  '.jpg' || '.jpeg' => 'image/jpeg', '.png' => 'image/png', '.heic' => 'image/heic', '.webp' => 'image/webp', '.gif' => 'image/gif',
   '.mp4' => 'video/mp4', '.mov' => 'video/quicktime', '.webm' => kind == MediaKind.audio ? 'audio/webm' : 'video/webm',
   '.m4a' || '.aac' => 'audio/mp4', '.ogg' || '.opus' => 'audio/ogg', '.wav' => 'audio/wav', '.mp3' => 'audio/mpeg',
   _ => kind.defaultMimeType,
@@ -131,7 +160,7 @@ String mimeTypeFor(String fileName, MediaKind kind) => switch (p.extension(fileN
 
 /// A file extension for [mimeType], so the platform players recognise the file ('' when unknown).
 String extensionFor(String mimeType) => switch (mimeType.split(';').first.trim()) {
-  'image/jpeg' => '.jpg', 'image/png' => '.png', 'image/heic' => '.heic', 'image/webp' => '.webp',
+  'image/jpeg' => '.jpg', 'image/png' => '.png', 'image/heic' => '.heic', 'image/webp' => '.webp', 'image/gif' => '.gif',
   'video/mp4' => '.mp4', 'video/quicktime' => '.mov', 'video/webm' => '.webm',
   'audio/mp4' || 'audio/x-m4a' || 'audio/aac' => '.m4a', 'audio/webm' => '.webm', 'audio/ogg' => '.ogg',
   'audio/wav' || 'audio/x-wav' => '.wav', 'audio/mpeg' => '.mp3',
