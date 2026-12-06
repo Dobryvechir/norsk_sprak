@@ -139,6 +139,20 @@ class AIConfigRequest(BaseModel):
 
 
 MAX_SENTENCES = 10000
+MAX_WORDS = 50000  # per language's words audio
+
+
+class WordsAudioRequest(BaseModel):
+    """One language's words audio (mode "manual" only): an audio file saved through
+    Media in a shared source of the group, in which single words are spoken, and
+    `timings`: word -> [start_ms, end_ms] in that file (the texts file's "words")."""
+
+    source_id: str = Field(max_length=64)
+    source_key: str = Field(max_length=1024)
+    file_name: str | None = Field(default=None, max_length=300)
+    mime_type: str | None = Field(default=None, max_length=100)
+    size_bytes: int | None = Field(default=None, ge=0)
+    timings: dict[str, list[int]] = Field(max_length=MAX_WORDS)
 
 
 class RecordingMediaRequest(BaseModel):
@@ -164,13 +178,15 @@ class RecordingMediaRequest(BaseModel):
     sentences: dict[str, list[str]] | None = None
     start_ms: list[int] | None = Field(default=None, max_length=MAX_SENTENCES)
     end_ms: list[int | None] | None = Field(default=None, max_length=MAX_SENTENCES)
+    # Mode "manual": language -> its words audio (see WordsAudioRequest).
+    words: dict[str, WordsAudioRequest] | None = Field(default=None, max_length=30)
 
 
 class NewRecordingRequest(RecordingMediaRequest):
     name: str = Field(min_length=1, max_length=200)
     language: str  # the language spoken in the media
     # Mode "ai": languages to translate the transcribed sentences into.
-    translations: list[str] = Field(default_factory=list, max_length=20)
+    translations: list[str] = Field(default_factory=list, max_length=30)
 
 
 class SentenceEditRequest(BaseModel):

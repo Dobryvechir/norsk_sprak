@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:norsk_audio_groups/models/entities.dart';
 import 'package:norsk_audio_groups/services/recording_texts.dart';
 
 Matcher fails(String key) => throwsA(isA<RecordingTextsException>().having((e) => e.key, 'key', key));
@@ -37,6 +39,49 @@ void main() {
     // "cz" → cs (padded), "gr" (no text) left out, the empty line past the timings dropped.
     expect(t.sentences, {'nb': ['Hei.', 'God dag.', 'Ha det.'], 'en': ['Hi.', 'Good day.', 'Bye.'], 'cs': ['Ahoj.', 'Dobrý den.', '']});
     expect(t.toJson()['start_ms'], [0, 1500, 3000]);
+    expect(t.words, isEmpty);
+  });
+
+  group('words', () {
+    String file(Object? words) => jsonEncode({
+      'audio': {'nb': {'start_ms': [0, 1500], 'end_ms': [1500, 3000]}},
+      'sentences': {'nb': ['Hei.', 'Ha det.'], 'uk': ['Привіт.', 'Бувай.']},
+      'words': words,
+    });
+
+    test('per language, each word with its start and end in that language\'s words audio', () {
+      final t = parseRecordingTexts('w.json', file({
+        'no': {'hei': [550, 936], 'ha': [1436.0, 1954]},
+        'uk': {'привіт': [100, 600]},
+        'en': {},
+      }), 'nb');
+      expect(t.words, {'nb': {'hei': (550, 936), 'ha': (1436, 1954)}, 'uk': {'привіт': (100, 600)}},
+        reason: '"no" is nb; a language without words is left out');
+    });
+
+    test('bad word timings or languages are refused', () {
+      expect(() => parseRecordingTexts('w.json', file({'nb': {'hei': [900, 900]}}), 'nb'), fails('textsBadWords'));
+      expect(() => parseRecordingTexts('w.json', file({'nb': {'hei': [5]}}), 'nb'), fails('textsBadWords'));
+      expect(() => parseRecordingTexts('w.json', file({'nb': ['hei']}), 'nb'), fails('textsBadWords'));
+      expect(() => parseRecordingTexts('w.json', file({'xx': {'hei': [1, 2]}}), 'nb'), fails('textsUnknownLanguage'));
+    });
+
+    test('the example file has words audio timings for nb and uk', () {
+      final t = parseRecordingTextsBytes('example_whole.json', File('assets/example_whole.json').readAsBytesSync(), 'nb');
+      expect(t.words.keys.toSet(), {'nb', 'uk'});
+      expect(t.words['nb']!['abraham'], (1436, 1954));
+    });
+
+    test('a recording keeps its words audio through JSON', () {
+      const words = RecordingWords('s1', 'media/audio/Ord/nb.m4a', {'hei': (550, 936)}, fileName: 'nb.m4a', mimeType: 'audio/mp4', size: 4);
+      const r = Recording('r', 'g', 'Hei', {}, {'nb': ['Hei.']}, null, RecordingInfo(), {'nb': words});
+      final back = Recording.fromJson(jsonDecode(jsonEncode(r.toJson())) as Map<String, dynamic>);
+      final w = back.words['nb']!;
+      expect((w.sourceId, w.sourceKey, w.fileName, w.mimeType, w.size), ('s1', 'media/audio/Ord/nb.m4a', 'nb.m4a', 'audio/mp4', 4));
+      expect(w.timings, {'hei': (550, 936)});
+      expect(back.withInfo(const RecordingInfo()).words.keys, ['nb']);
+      expect(Recording.fromJson(jsonDecode(jsonEncode(const Recording('r', 'g', 'X', {}, {}).toJson())) as Map<String, dynamic>).words, isEmpty);
+    });
   });
 
   test("LanguageTutor's JSON problems are explained", () {

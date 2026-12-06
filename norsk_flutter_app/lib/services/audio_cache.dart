@@ -62,6 +62,22 @@ class AudioCache {
       rethrow;
     }
   }
+  /// The words audio of [language] (see [RecordingWords]): `<recording id>_words-<language>_<size>.<ext>`,
+  /// downloaded from the server the first time. Deleted with the recording's other files by [clear].
+  Future<File> obtainWords(Recording r, String language, void Function(double) onProgress) async {
+    final w = r.words[language]!;
+    final name = '${cacheId(r)}_words-${language}_${w.size ?? 0}';
+    final file = File(p.join((await _dir()).path, '$name.${extensionFor(w.mimeType, w.fileName ?? w.sourceKey)}'));
+    if (await file.exists() && await file.length() > 0) { onProgress(1); return file; }
+    final tmp = File('${file.path}.partial');
+    try {
+      await api.downloadWords(r, language, tmp.path, onProgress);
+      return await tmp.rename(file.path);
+    } catch (_) {
+      if (await tmp.exists()) await tmp.delete();
+      rethrow;
+    }
+  }
   /// Deletes every cached audio of the recording (or chapter: pass [cacheId]), in all languages
   /// (and files from older app versions).
   Future<void> clear(String recordingId) async {

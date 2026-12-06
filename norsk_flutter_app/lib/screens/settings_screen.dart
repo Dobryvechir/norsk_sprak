@@ -6,6 +6,9 @@ import '../services/settings.dart';
 import '../version.dart';
 import 'dictionaries_screen.dart';
 import 'sources_screen.dart';
+/// [ms] milliseconds as seconds: "0 s", "0.5 s", "10 s".
+String formatSeconds(int ms) => '${ms % 1000 == 0 ? ms ~/ 1000 : (ms / 1000).toStringAsFixed(1)} s';
+
 /// Language preferences and the user's private sources, kept locally on this device.
 class SettingsScreen extends StatelessWidget {
   final Api api;
@@ -31,6 +34,12 @@ class SettingsScreen extends StatelessWidget {
           for (final e in languageNames.entries) FilterChip(label: Text(e.value),
             selected: settings.textLanguages.contains(e.key), onSelected: (on) => settings.setTextLanguage(e.key, on)),
         ]),
+        const SizedBox(height: 24),
+        InputDecorator(decoration: InputDecoration(labelText: context.tr('repeatPause'), helperText: context.tr('repeatPauseHint'),
+            helperMaxLines: 3, border: const OutlineInputBorder()),
+          child: DropdownButtonHideUnderline(child: DropdownButton<int>(value: settings.repeatPause.inMilliseconds, isExpanded: true, isDense: true,
+            items: [for (final ms in AppSettings.repeatPauses) DropdownMenuItem(value: ms, child: Text(formatSeconds(ms)))],
+            onChanged: (v) { if (v != null) settings.setRepeatPause(Duration(milliseconds: v)); }))),
         const SizedBox(height: 24),
         OutlinedButton.icon(icon: const Icon(Icons.lock_outline), label: Text(context.tr('privateSources')),
           onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PrivateSourcesScreen(api: api)))),

@@ -43,6 +43,7 @@ SAMPLE_BOOKS = [{
         "de": "Bibel", "da": "Bibelen", "sv": "Bibeln", "cs": "Bible",
         "bg": "Библия", "pl": "Biblia", "pt": "Bíblia", "es": "Biblia",
         "fr": "Bible", "el": "Αγία Γραφή", "he": "כתבי הקודש", "it": "Bibbia",
+        "ro": "Biblia", "hu": "Biblia", "lt": "Biblija", "lv": "Bībele", "et": "Piibel", "fi": "Raamattu",
     },
     "author": "",
     "audioLanguages": list(LANGUAGES),
@@ -59,6 +60,8 @@ SAMPLE_SECTIONS = [{
         "de": "1. Mose", "da": "Første Mosebog", "sv": "Första Moseboken", "cs": "Genesis",
         "bg": "Битие", "pl": "Księga Rodzaju", "pt": "Génesis", "es": "Génesis",
         "fr": "Genèse", "el": "Γένεσις", "he": "בראשית", "it": "Genesi",
+        "ro": "Geneza", "hu": "1Mózes", "lt": "Pradžios knyga", "lv": "1. Mozus grāmata", "et": "1. Moosese raamat",
+        "fi": "1. Mooseksen kirja",
     },
     "author": "",
     "audioLanguages": [],  # no audio yet
@@ -102,6 +105,12 @@ SAMPLE_CHAPTERS = [{
         "el": ["Εν αρχή εποίησεν ο Θεός τον ουρανόν και την γην."],
         "he": ["בראשית ברא אלהים את השמים ואת הארץ."],
         "it": ["Nel principio Iddio creò i cieli e la terra."],
+        "ro": ["La început Dumnezeu a făcut cerurile şi pământul."],
+        "hu": ["Kezdetben teremté Isten az eget és a földet."],
+        "lt": ["Pradžioje Dievas sukūrė dangų ir žemę."],
+        "lv": ["Iesākumā Dievs radīja debesis un zemi."],
+        "et": ["Alguses lõi Jumal taeva ja maa."],
+        "fi": ["Alussa loi Jumala taivaan ja maan."],
     },
 }]
 

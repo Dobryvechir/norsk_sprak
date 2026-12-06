@@ -133,11 +133,12 @@ Notes:
 | GET | `/api/groups/{gid}/recordings` | member | → list of recordings: the ready ones, plus those still queued or failed that the user may manage (own; all for group admins). Each has `author` (display name) and `size_bytes` (media + texts, approximate) |
 | GET | `/api/recordings/{rid}` | member | → one recording with its `audio` and `sentences` maps (404 if not ready and not the user's to manage) |
 | GET | `/api/recordings/{rid}/audio/{lang}` | member | → the audio (or video) file in `lang`; a file in a shared source (or an older Drive file) is passed through, honouring `Range` |
+| GET | `/api/recordings/{rid}/words/{lang}` | member | → the words audio in `lang` (see `words` below), passed through from its shared source, honouring `Range`; 404 if the recording has none in `lang` |
 | PATCH | `/api/recordings/{rid}/sentences/{lang}/{index}` | uploader | `{text?, start_ms?, end_ms?}` → `{index, language, text, start_ms, end_ms}` |
 | DELETE | `/api/recordings/{rid}` | author, admin | → `{deleted: true}`. Deletes audio kept in our storage (never files in sources or on Drive). Works even if a file is already missing |
 | POST | `/api/recordings/{rid}/transcribe/{lang}` | uploader | → `202 {status: "pending", id, language}`. Only if that audio is pending/failed, else 409 |
 
-`language` / `lang` is one of `en nb uk ru de da sv cs bg pl pt es fr el he it`
+`language` / `lang` is one of `en nb nn uk ru de da sv cs bg pl pt es fr el he it ro hu lt lv et fi`
 (`helpers.LANGUAGES`); anything else gives `422 Unsupported language`. A recording
 only has entries for the languages that were uploaded or written; see
 data-model.md for its shape.
@@ -158,6 +159,7 @@ there, and measures its duration. Media fields:
 | `start_ms` | manual: start of every sentence in the media, ascending |
 | `end_ms` | manual, optional: same length; a `null` (or missing list) is the next start, or the end of the media |
 | `sentences` | manual: `{language code: [text per sentence]}`, each list as long as `start_ms`; must include `language`. `no` is read as `nb` |
+| `words` | manual, optional: `{language code: {source_id, source_key, file_name?, mime_type?, size_bytes?, timings: {word: [start_ms, end_ms]}}}`, the words audio of each language (a file in one of the group's shared sources, where single words are spoken). Kept in the recording's `words`; adding a language replaces the words audio of the languages given |
 
 The app reads the manual texts from LanguageTutor's JSON and ODT exports (its link to the
 audio is ignored), from JSON (`[{"nb": "Hei.", "en": "Hi.", "timeMs": 0, "endMs": 900}, …]`),

@@ -144,6 +144,13 @@ field except `id`, `text` and `severity` may be `null` (= no limit).
   "sentences": {                       // language code → sentence texts
     "nb": ["Hei og velkommen.", "Hvordan har du det?"],
     "en": ["Hello and welcome.", "How are you?"]
+  },
+  "words": {                           // optional (from a texts file): language → words audio
+    "nb": {
+      "source_id": "…", "source_key": "media/audio/Ord/nb.m4a",   // the file, in a shared source
+      "file_name": "nb.m4a", "mime_type": "audio/mp4", "size_bytes": 81234,
+      "timings": {"abraham": [1436, 1954]}   // word → [start_ms, end_ms] in that file
+    }
   }
 }
 ```

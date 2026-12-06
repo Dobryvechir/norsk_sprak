@@ -5,6 +5,8 @@ import '../services/api.dart';
 import '../services/audio_cache.dart';
 import '../services/sentence_player.dart';
 import '../services/settings.dart';
+import '../services/word_study.dart';
+import '../widgets/repeat_controls.dart';
 import 'recording_media_screen.dart';
 /// Plays one language's audio of a recording sentence by sentence, showing the texts in the chosen text languages.
 /// (Book chapters have their own player: ChapterPlayerScreen.)
@@ -43,7 +45,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
     setState(() { audioLanguage = language; busy = false; });
     if (language == null) return;
     final cached = await AudioCache(widget.api).cached(r, language);
-    if (cached != null && mounted && audioLanguage == language) await player!.open(cached.path);
+    if (cached != null && mounted && audioLanguage == language) {
+      await player!.open(cached.path);
+      await openWords(language);
+    }
+  }
+  /// The recording's words audio (downloaded with its audio), for the word repetitions; without it
+  /// the controls stay hidden.
+  Future<void> openWords(String language) async {
+    final r = recording, p = player;
+    if (r == null || p == null || r.words.isEmpty || p.words != null) return;
+    final words = await StudyWords.load(r, language, (l, audio) async {
+      await audio.openFile((await AudioCache(widget.api).obtainWords(r, l, (_) {})).path);
+      return true;
+    });
+    if (mounted && player == p && audioLanguage == language) { await p.setWords(words); } else { await words?.dispose(); }
   }
   Future<void> obtainAndPlay() async {
     final r = recording, language = audioLanguage;
@@ -53,6 +69,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       final file = await AudioCache(widget.api).obtain(r, language, (v) { if (mounted) setState(() => progress = v); });
       if (!mounted || audioLanguage != language) return;
       await player!.open(file.path);
+      await openWords(language);
       await player!.playPause();
     } catch (e) { showError(e); }
     finally { if (mounted) setState(() => downloading = false); }
@@ -142,14 +159,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
               final f = await AudioCache(widget.api).cached(r, language!);
               if (f != null && p.audio.duration != null) { await p.playPause(); }
               else { await obtainAndPlay(); }
-            }, icon: Icon(p.audio.playing ? Icons.pause_circle : Icons.play_circle), iconSize: 62),
+            }, icon: Icon(p.playing ? Icons.pause_circle : Icons.play_circle), iconSize: 62),
             IconButton(onPressed: p.sentences.isEmpty ? null : p.next, icon: const Icon(Icons.skip_next), iconSize: 38),
           ]),
-          Row(children: [Text(context.tr('repeats')), Expanded(child: Slider(value: p.repeats.toDouble(), min: 1, max: 20, divisions: 19,
-            label: '${p.repeats}', onChanged: (v) => p.setRepeats(v.round()))), Text('${p.repeats}×')]),
+          RepeatControls(player: p),
           Row(children: [Text(context.tr('speed')), Expanded(child: Slider(value: speed, min: 0.5, max: 1.5, divisions: 10,
             label: '${speed.toStringAsFixed(1)}×', onChanged: (v) async { setState(() => speed = v); await p.setSpeed(v); })), Text('${speed.toStringAsFixed(1)}×')]),
-          Text(context.tr('sentenceProgress', {'index': p.sentences.isEmpty ? 0 : p.index+1, 'total': p.sentences.length, 'iteration': p.iteration, 'repeats': p.repeats})),
+          Text(context.tr('sentenceProgress', {'index': p.sentences.isEmpty ? 0 : p.index+1, 'total': p.sentences.length, 'iteration': p.iteration, 'repeats': p.cycles})),
         ])), const Divider(height: 1),
         Expanded(child: p.sentences.isEmpty ? Center(child: Text(context.tr(audio.isTranscribing ? 'transcriptionInProgress' : 'noSentences'))) :
           Builder(builder: (context) {

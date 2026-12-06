@@ -7,13 +7,19 @@ import 'translations/de.dart';
 import 'translations/el.dart';
 import 'translations/en.dart';
 import 'translations/es.dart';
+import 'translations/et.dart';
+import 'translations/fi.dart';
 import 'translations/fr.dart';
 import 'translations/he.dart';
+import 'translations/hu.dart';
 import 'translations/it.dart';
+import 'translations/lt.dart';
+import 'translations/lv.dart';
 import 'translations/nb.dart';
 import 'translations/nn.dart';
 import 'translations/pl.dart';
 import 'translations/pt.dart';
+import 'translations/ro.dart';
 import 'translations/ru.dart';
 import 'translations/sv.dart';
 import 'translations/uk.dart';
@@ -26,6 +32,7 @@ const languageNames = {
   'de': 'Deutsch', 'da': 'Dansk', 'sv': 'Svenska', 'cs': 'Čeština',
   'bg': 'Български', 'pl': 'Polski', 'pt': 'Português', 'es': 'Español',
   'fr': 'Français', 'el': 'Ελληνικά', 'he': 'עברית', 'it': 'Italiano',
+  'ro': 'Română', 'hu': 'Magyar', 'lt': 'Lietuvių', 'lv': 'Latviešu', 'et': 'Eesti', 'fi': 'Suomi',
 };
 
 const translations = <String, Map<String, String>>{
@@ -33,6 +40,7 @@ const translations = <String, Map<String, String>>{
   'de': stringsDe, 'da': stringsDa, 'sv': stringsSv, 'cs': stringsCs,
   'bg': stringsBg, 'pl': stringsPl, 'pt': stringsPt, 'es': stringsEs,
   'fr': stringsFr, 'el': stringsEl, 'he': stringsHe, 'it': stringsIt,
+  'ro': stringsRo, 'hu': stringsHu, 'lt': stringsLt, 'lv': stringsLv, 'et': stringsEt, 'fi': stringsFi,
 };
 
 /// [codes] in the order of [languageNames], skipping unknown ones.

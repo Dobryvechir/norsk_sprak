@@ -19,7 +19,8 @@ LANGUAGE_NAMES = {
     "en": "English", "nb": "Norwegian Bokmål", "nn": "Norwegian Nynorsk", "uk": "Ukrainian",
     "ru": "Russian", "de": "German", "da": "Danish", "sv": "Swedish", "cs": "Czech",
     "bg": "Bulgarian", "pl": "Polish", "pt": "Portuguese", "es": "Spanish", "fr": "French",
-    "el": "Greek", "he": "Hebrew", "it": "Italian",
+    "el": "Greek", "he": "Hebrew", "it": "Italian", "ro": "Romanian", "hu": "Hungarian",
+    "lt": "Lithuanian", "lv": "Latvian", "et": "Estonian", "fi": "Finnish",
 }
 
 

@@ -5,7 +5,9 @@ import '../models/entities.dart';
 import '../services/api.dart';
 import '../services/offline_chapters.dart';
 import '../services/sentence_player.dart';
+import '../services/word_study.dart';
 import '../services/settings.dart';
+import '../widgets/repeat_controls.dart';
 import 'chapters_screen.dart';
 /// Plays a saved chapter line by line: each line is its part of the audio (startMs–endMs of that
 /// language's timings), shown with the same texts as View. The audio is the saved copy (on web, in the
@@ -38,7 +40,13 @@ class _ChapterPlayerScreenState extends State<ChapterPlayerScreen> {
     if (first != null) openAudio(first);
   }
   @override void dispose() { player?.dispose(); releaseObjectUrl(); super.dispose(); }
-  void releaseObjectUrl() { final url = objectUrl; objectUrl = null; if (url != null) OfflineChapters.releaseWebAudioUrl(url); }
+  /// On web: the `blob:` URLs of the saved words audio being played.
+  final wordUrls = <String>[];
+  void releaseObjectUrl() {
+    final url = objectUrl; objectUrl = null; if (url != null) OfflineChapters.releaseWebAudioUrl(url);
+    for (final u in wordUrls) { OfflineChapters.releaseWebAudioUrl(u); }
+    wordUrls.clear();
+  }
   void changed() { if (mounted) setState(() {}); }
   /// Switches to [language]'s audio, staying on the same line.
   Future<void> openAudio(String language) async {
@@ -73,6 +81,27 @@ class _ChapterPlayerScreenState extends State<ChapterPlayerScreen> {
       if (current() && p.sentences.isNotEmpty) await p.select(index.clamp(0, p.sentences.length - 1));
     } catch (e) { if (current()) setState(() => error = readableError(e)); }
     finally { if (current()) setState(() => loading = null); }
+    if (current()) await openWords(p, language);
+  }
+
+  /// The words audio saved with the recording, for [p]'s word repetitions (none: the controls stay hidden).
+  Future<void> openWords(SentencePlayer p, String language) async {
+    final r = widget.chapter;
+    if (r.words.isEmpty) return;
+    final words = await StudyWords.load(r, language, (l, audio) async {
+      if (kIsWeb) {
+        final url = await offline.webWordsUrl(r, l);
+        if (url == null) return false;
+        wordUrls.add(url);
+        await audio.openUri(Uri.parse(url));
+      } else {
+        final file = await offline.wordsFile(r, l);
+        if (file == null) return false;
+        await audio.openFile(file.path);
+      }
+      return true;
+    });
+    if (mounted && player == p) { await p.setWords(words); } else { await words?.dispose(); }
   }
   @override Widget build(BuildContext context) {
     final r = widget.chapter; final p = player; final theme = Theme.of(context);
@@ -90,10 +119,9 @@ class _ChapterPlayerScreenState extends State<ChapterPlayerScreen> {
         Expanded(child: SingleChildScrollView(padding: const EdgeInsets.all(24),
           child: ChapterLine(chapter: r, index: p.index, total: p.sentences.length, language: language))),
         IconButton(tooltip: context.tr('play'), iconSize: 62, onPressed: ready ? p.playPause : null,
-          icon: Icon(p.audio.playing ? Icons.pause_circle : Icons.play_circle)),
+          icon: Icon(p.playing ? Icons.pause_circle : Icons.play_circle)),
         Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Column(children: [
-          Row(children: [Text(context.tr('repeats')), Expanded(child: Slider(value: p.repeats.toDouble(), min: 1, max: 20, divisions: 19,
-            label: '${p.repeats}', onChanged: (v) => p.setRepeats(v.round()))), Text('${p.repeats}×')]),
+          RepeatControls(player: p),
           Row(children: [Text(context.tr('speed')), Expanded(child: Slider(value: speed, min: 0.5, max: 1.5, divisions: 10,
             label: '${speed.toStringAsFixed(1)}×', onChanged: (v) async { setState(() => speed = v); await p.setSpeed(v); })), Text('${speed.toStringAsFixed(1)}×')]),
         ])),

@@ -31,6 +31,15 @@ that allow it get, within their quotas (quotas.py):
                            translated into the entry's "translate_to" languages)
                            or "failed" (error set)
 
+A recording made from a texts file may also have "words": per language a
+words audio, a file in a shared source of the group in which single words are
+spoken, with where each word is in it:
+
+    "words":     {"nb": {"source_id": ..., "source_key": "media/audio/Ord.m4a",
+                         "file_name": "Ord.m4a", "mime_type": "audio/mp4",
+                         "size_bytes": 81234,
+                         "timings": {"abraham": [1436, 1954], ...}}}
+
 Sharing: a recording made from the user's own texts ("source": "file") may be
 created by any member of the group, as many per month as the group's
 "shareRecords" allows (quotas.share_allowance); AI recordings ("source": "ai")
@@ -104,8 +113,9 @@ def check_language(lang):
 
 
 def recording_size(recording) -> int:
-    """Approximate size in bytes: the media files (as far as known) plus the texts."""
+    """Approximate size in bytes: the media files and words audio (as far as known) plus the texts."""
     media = sum(entry.get("size_bytes") or 0 for entry in recording["audio"].values())
+    media += sum(entry.get("size_bytes") or 0 for entry in recording.get("words", {}).values())
     texts = len(json.dumps(recording["sentences"], ensure_ascii=False).encode("utf-8"))
     return media + texts
 
@@ -220,11 +230,46 @@ def media_location(gid, data: RecordingMediaRequest) -> tuple[dict, float]:
     return {"drive_id": data.drive_id, "size_bytes": data.size_bytes, "mime_type": data.mime_type}, seconds
 
 
+def words_entries(gid, data: RecordingMediaRequest) -> dict:
+    """The checked words audio of a manual request: language -> entry. Each file
+    must be in one of the group's shared sources; every timing is
+    [start_ms, end_ms] with 0 <= start < end."""
+    if not data.words:
+        return {}
+    if data.mode != "manual":
+        fail(422, "Words audio comes only with the user's own texts")
+    result = {}
+    for code, words in data.words.items():
+        lang = LANGUAGE_ALIASES.get(code, code)
+        check_language(lang)
+        source = repo.get("sources", words.source_id)
+        if not source or gid not in source.get("groups", []):
+            fail(422, "The words audio is not in one of the group's shared sources")
+        key = sources.check_key(words.source_key)
+        info = sources.file_info(source, key)
+        if info is None:
+            fail(422, f"The words audio ({lang}) was not found in the source")
+        timings = {}
+        for word, span in words.timings.items():
+            word = word.strip()
+            if (not word or len(word) > 200 or len(span) != 2
+                    or not 0 <= span[0] < span[1]):
+                fail(422, f"Invalid word timing ({lang}): {word[:50]}")
+            timings[word] = [span[0], span[1]]
+        if not timings:
+            fail(422, f"No word timings ({lang})")
+        result[lang] = {"source_id": source["id"], "source_key": key, "file_name": words.file_name,
+                        "mime_type": words.mime_type or info.get("mime_type"),
+                        "size_bytes": info["size"] or words.size_bytes, "timings": timings}
+    return result
+
+
 def receive_media(gid, recording_id, lang, user, membership, data: RecordingMediaRequest, save,
                   share=False, translate_to=()) -> dict:
     """Shared steps: check the media file and the texts or the AI quota, and call
-    `save(entry, sentences)` with the new audio entry and the sentences to set
-    (language -> texts; empty for AI). Returns the entry.
+    `save(entry, sentences, words)` with the new audio entry, the sentences to set
+    (language -> texts; empty for AI) and the words audio to set (language ->
+    entry, see words_entries). Returns the entry.
 
     The lock is held from the quota check until `save` has run, so two
     simultaneous requests can't both squeeze under the same limit. `share`: a
@@ -237,6 +282,7 @@ def receive_media(gid, recording_id, lang, user, membership, data: RecordingMedi
         fail(422, "Invalid duration (maximum 90 minutes)")
     manual = data.mode == "manual"
     starts, ends, sentences = manual_timing(data, lang, seconds) if manual else ([], [], {})
+    words = words_entries(gid, data)
 
     with repo.lock:
         if manual and share:
@@ -258,7 +304,7 @@ def receive_media(gid, recording_id, lang, user, membership, data: RecordingMedi
         }
         if not manual and translate_to:
             entry["translate_to"] = list(translate_to)
-        save(entry, sentences)
+        save(entry, sentences, words)
     return entry
 
 
@@ -300,7 +346,7 @@ def create_recording(gid: str, data: NewRecordingRequest, user=Depends(current_u
             translate_to.append(code)
     recording_id = new_id()
 
-    def save(entry, sentences):
+    def save(entry, sentences, words):
         repo.put("recordings", recording_id, {
             "id": recording_id,
             "group_id": gid,
@@ -310,6 +356,7 @@ def create_recording(gid: str, data: NewRecordingRequest, user=Depends(current_u
             "source": "file" if manual else "ai",
             "audio": {data.language: entry},
             "sentences": sentences,
+            **({"words": words} if words else {}),
         })
 
     entry = receive_media(gid, recording_id, data.language, user, membership, data, save,
@@ -326,13 +373,15 @@ def set_audio(rid: str, lang: str, data: RecordingMediaRequest, user=Depends(cur
     membership = require_role(user, gid, [UPLOADER, ADMIN])
     replaced = {}
 
-    def save(entry, sentences):
+    def save(entry, sentences, words):
         current = repo.get("recordings", rid)  # fresh copy: we are under the lock now
         if not current:
             fail(404, "Recording not found")
         replaced["entry"] = current["audio"].get(lang)
         current["audio"][lang] = entry
         current["sentences"].update(sentences)
+        if words:
+            current.setdefault("words", {}).update(words)
         repo.put("recordings", rid, current)
 
     entry = receive_media(gid, rid, lang, user, membership, data, save)
@@ -362,6 +411,20 @@ def get_audio(rid: str, lang: str, user=Depends(current_user),
     """Download/stream the recording's audio (or video) file in `lang`."""
     recording = get_recording_for(user, rid)
     return audio_response(get_audio_entry(recording, lang), recording["name"], lang, range_header)
+
+
+@router.get("/api/recordings/{rid}/words/{lang}")
+def get_words_audio(rid: str, lang: str, user=Depends(current_user),
+                    range_header: str | None = Header(None, alias="Range")):
+    """Download/stream the recording's words audio in `lang` (from its shared source)."""
+    recording = get_recording_for(user, rid)
+    entry = recording.get("words", {}).get(lang)
+    if not entry:
+        fail(404, "This recording has no words audio in that language")
+    source = repo.get("sources", entry["source_id"])
+    if not source:
+        fail(404, "The source of this words audio no longer exists")
+    return sources.stream_file(source, entry["source_key"], range_header, entry.get("mime_type"))
 
 
 @router.patch("/api/recordings/{rid}/sentences/{lang}/{index}")

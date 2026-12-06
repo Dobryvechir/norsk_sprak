@@ -38,6 +38,7 @@ typedef WebAudioFetch = Future<(Uint8List, String)> Function(String language, vo
 /// Chapters saved by older web versions are in local storage under `offline_chapter_<id>`, without audio:
 /// they are still read (and played from the audio's `url`), and removed like the others.
 /// The audio is downloaded from its `url` when it has one, else from the server's audio endpoint.
+/// A recording's words audio (see [RecordingWords]) is saved with it the same way, as `words-<language>`.
 /// The JSON is written last, so a chapter counts as saved only once everything is.
 ///
 /// With [recordings], the same for a group's recordings saved on this device, kept apart from the
@@ -160,32 +161,71 @@ class OfflineChapters {
       web: (language, progress) async {
         final (bytes, type) = await api.audioBytes(item, language, progress);
         return (bytes, type ?? 'audio/mpeg');
+      },
+      // A recording's words audio, through the server (chapters have none).
+      nativeWords: (language, path, progress) async {
+        await api.downloadWords(item, language, path, progress);
+        final w = item.words[language]!;
+        return AudioCache.extensionFor(w.mimeType, w.fileName ?? w.sourceKey);
+      },
+      webWords: (language, progress) async {
+        final (bytes, type) = await api.wordsBytes(item, language, progress);
+        return (bytes, type ?? item.words[language]!.mimeType ?? 'audio/mpeg');
       });
   }
 
   /// Saves [recording] (made on this device, or just shared) with its audio fetched by [native] or [web]
-  /// (e.g. from a source), replacing a copy saved before.
+  /// (e.g. from a source), and its words audio fetched by [nativeWords] or [webWords], replacing a copy
+  /// saved before.
   Future<Recording> saveOwn(Recording recording, void Function(double) onProgress,
-      {required NativeAudioFetch native, required WebAudioFetch web}) =>
-    _save(recording, onProgress, native: native, web: web);
+      {required NativeAudioFetch native, required WebAudioFetch web, NativeAudioFetch? nativeWords, WebAudioFetch? webWords}) =>
+    _save(recording, onProgress, native: native, web: web, nativeWords: nativeWords, webWords: webWords);
+
+  /// Where the words audio of [language] is kept with a saved recording: its file name without the
+  /// extension (native), or its key in the web store.
+  static String wordsKey(String language) => 'words-$language';
+
+  /// The saved words audio of [language] in recording [r], or null (always on web: see [webWordsUrl]).
+  Future<File?> wordsFile(Recording r, String language) async {
+    final name = r.words[language]?.localFile;
+    if (kIsWeb || name == null) return null;
+    final f = File(p.join((await _audioDir(r.id)).path, name));
+    return await f.exists() ? f : null;
+  }
+
+  /// On web: a `blob:` URL of the saved words audio of [language] in recording [r], or null if it is not
+  /// saved. Release it with [releaseWebAudioUrl] when done.
+  Future<String?> webWordsUrl(Recording r, String language) async {
+    if (!kIsWeb || r.words[language]?.localFile == null) return null;
+    return web_store.audioObjectUrl(r.id, wordsKey(language), recordings: recordings);
+  }
 
   Future<Recording> _save(Recording item, void Function(double) onProgress,
-      {Section? section, required NativeAudioFetch native, required WebAudioFetch web}) async {
+      {Section? section, required NativeAudioFetch native, required WebAudioFetch web,
+       NativeAudioFetch? nativeWords, WebAudioFetch? webWords}) async {
     final id = item.id;
     var audioBytes = 0;
-    if (item.audio.isNotEmpty) {
-      final languages = item.audio.keys.toList();
-      final audio = {...item.audio};
-      void progress(int i, double v) => onProgress((i + v) / languages.length);
+    // Every file to save: each language's audio, then (when they can be fetched) each words audio.
+    // A file is stored under its key: the language, or for words audio `words-<language>`.
+    final withWords = nativeWords != null && webWords != null;
+    final parts = <(String key, String language, bool words)>[
+      for (final language in item.audio.keys) (language, language, false),
+      if (withWords) for (final language in item.words.keys) (wordsKey(language), language, true),
+    ];
+    if (parts.isNotEmpty) {
+      final audio = {...item.audio}, words = {...item.words};
+      void progress(int i, double v) => onProgress((i + v) / parts.length);
+      void saved(String language, bool isWords, String file) => isWords
+        ? words[language] = words[language]!.withLocalFile(file) : audio[language] = audio[language]!.withLocalFile(file);
       if (kIsWeb) {
         await web_store.removeAudio(id, recordings: recordings);
         try {
-          for (var i = 0; i < languages.length; i++) {
-            final language = languages[i];
-            final (bytes, type) = await web(language, (v) => progress(i, v));
-            await web_store.putAudio(id, language, bytes, type, recordings: recordings);
+          for (var i = 0; i < parts.length; i++) {
+            final (key, language, isWords) = parts[i];
+            final (bytes, type) = await (isWords ? webWords! : web)(language, (v) => progress(i, v));
+            await web_store.putAudio(id, key, bytes, type, recordings: recordings);
             audioBytes += bytes.length;
-            audio[language] = audio[language]!.withLocalFile(language);
+            saved(language, isWords, key);
           }
         } catch (_) {
           await web_store.removeAudio(id, recordings: recordings).catchError((_) {});
@@ -196,21 +236,21 @@ class OfflineChapters {
         if (await dir.exists()) await dir.delete(recursive: true);
         await dir.create(recursive: true);
         try {
-          for (var i = 0; i < languages.length; i++) {
-            final language = languages[i];
-            final tmp = File(p.join(dir.path, '$language.partial'));
-            final extension = await native(language, tmp.path, (v) => progress(i, v));
-            final name = '$language.$extension';
+          for (var i = 0; i < parts.length; i++) {
+            final (key, language, isWords) = parts[i];
+            final tmp = File(p.join(dir.path, '$key.partial'));
+            final extension = await (isWords ? nativeWords! : native)(language, tmp.path, (v) => progress(i, v));
+            final name = '$key.$extension';
             final file = await tmp.rename(p.join(dir.path, name));
             audioBytes += await file.length();
-            audio[language] = audio[language]!.withLocalFile(name);
+            saved(language, isWords, name);
           }
         } catch (_) {
           if (await dir.exists()) await dir.delete(recursive: true);
           rethrow;
         }
       }
-      item = item.withAudio(audio);
+      item = item.withAudio(audio).withWords(words);
     }
     if (recordings) {
       item = item.withInfo(item.info.withSize(audioBytes + utf8.encode(jsonEncode(item.sentences)).length));

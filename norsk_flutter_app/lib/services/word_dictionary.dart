@@ -92,6 +92,9 @@ class WordDictionary {
   final _parsed = <String, DictionaryEntry?>{};
   WordDictionary(this._entries);
 
+  /// The words of [text], in order (as [analyze] finds them, whether known or not).
+  static List<String> wordsIn(String text) => [for (final m in _word.allMatches(text)) m.group(0)!];
+
   /// The entry of [word] in any case. Sentences and the dictionary may differ in the kind of apostrophe.
   DictionaryEntry? lookup(String word) {
     final lower = word.toLowerCase();

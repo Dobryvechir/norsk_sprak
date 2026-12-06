@@ -132,8 +132,34 @@ class RecordingInfo {
   RecordingInfo withSize(int bytes) => RecordingInfo(uploaderId: uploaderId, author: author, createdAt: createdAt, sizeBytes: bytes, source: source);
 }
 
+/// One language's words audio: an audio file saved through Media in which single words are spoken,
+/// and where each word is in it ([timings]: word → (start, end) in milliseconds). It comes with the
+/// texts and timings file (its "words" entry); the file itself is referred to by [sourceId] and [sourceKey].
+class RecordingWords {
+  final String sourceId, sourceKey;
+  final String? fileName, mimeType;
+  /// In bytes, when known.
+  final int? size;
+  final Map<String, (int, int)> timings;
+  /// For a recording saved on this device: the name of the downloaded file (see OfflineChapters).
+  final String? localFile;
+  const RecordingWords(this.sourceId, this.sourceKey, this.timings, {this.fileName, this.mimeType, this.size, this.localFile});
+  factory RecordingWords.fromJson(Map<String, dynamic> j) => RecordingWords('${j['source_id'] ?? ''}', '${j['source_key'] ?? ''}', {
+      for (final e in ((j['timings'] as Map?) ?? const {}).entries)
+        if (e.value is List && (e.value as List).length >= 2) '${e.key}': (((e.value as List)[0] as num).toInt(), ((e.value as List)[1] as num).toInt())},
+    fileName: j['file_name'] as String?, mimeType: j['mime_type'] as String?, size: (j['size_bytes'] as num?)?.toInt(),
+    localFile: j['local_file'] as String?);
+  Map<String, dynamic> toJson() => {'source_id': sourceId, 'source_key': sourceKey,
+    if (fileName != null) 'file_name': fileName, if (mimeType != null) 'mime_type': mimeType, if (size != null) 'size_bytes': size,
+    if (localFile != null) 'local_file': localFile,
+    'timings': {for (final e in timings.entries) e.key: [e.value.$1, e.value.$2]}};
+  RecordingWords withLocalFile(String file) =>
+    RecordingWords(sourceId, sourceKey, timings, fileName: fileName, mimeType: mimeType, size: size, localFile: file);
+}
+
 /// A recording: per language an optional audio, and per language optional sentence texts.
-/// Sentence i means the same sentence in every language.
+/// Sentence i means the same sentence in every language. Per language it may also have a words
+/// audio ([words]), in which the single words of its texts are spoken.
 /// A book chapter has the same shape, with [sectionId] instead of a group ([groupId] is then '').
 class Recording {
   final String id, groupId, name;
@@ -141,7 +167,8 @@ class Recording {
   final Map<String, RecordingAudio> audio;
   final Map<String, List<String>> sentences;
   final RecordingInfo info;
-  const Recording(this.id, this.groupId, this.name, this.audio, this.sentences, [this.sectionId, this.info = const RecordingInfo()]);
+  final Map<String, RecordingWords> words;
+  const Recording(this.id, this.groupId, this.name, this.audio, this.sentences, [this.sectionId, this.info = const RecordingInfo(), this.words = const {}]);
   bool get isChapter => sectionId != null;
   /// Whether every audio has its texts and timings (none queued for AI or failed).
   bool get isReady => audio.values.every((a) => a.status == 'ready');
@@ -150,15 +177,18 @@ class Recording {
     {for (final e in ((j['sentences'] as Map?) ?? const {}).entries) '${e.key}': [for (final t in e.value as List) '$t']},
     j['sectionId'] as String?,
     RecordingInfo(uploaderId: j['uploader_id'] as String?, author: j['author'] as String?, createdAt: j['created_at'] as String?,
-      sizeBytes: (j['size_bytes'] as num?)?.toInt(), source: j['source'] as String?));
+      sizeBytes: (j['size_bytes'] as num?)?.toInt(), source: j['source'] as String?),
+    {for (final e in ((j['words'] as Map?) ?? const {}).entries) '${e.key}': RecordingWords.fromJson(Map<String, dynamic>.from(e.value as Map))});
   /// The same JSON as [Recording.fromJson] reads.
   Map<String, dynamic> toJson() => {'id': id, 'group_id': groupId, 'name': name, if (sectionId != null) 'sectionId': sectionId,
     'audio': {for (final e in audio.entries) e.key: e.value.toJson()}, 'sentences': sentences,
+    if (words.isNotEmpty) 'words': {for (final e in words.entries) e.key: e.value.toJson()},
     if (info.uploaderId != null) 'uploader_id': info.uploaderId, if (info.author != null) 'author': info.author,
     if (info.createdAt != null) 'created_at': info.createdAt, if (info.sizeBytes != null) 'size_bytes': info.sizeBytes,
     if (info.source != null) 'source': info.source};
-  Recording withAudio(Map<String, RecordingAudio> audio) => Recording(id, groupId, name, audio, sentences, sectionId, info);
-  Recording withInfo(RecordingInfo info) => Recording(id, groupId, name, audio, sentences, sectionId, info);
+  Recording withAudio(Map<String, RecordingAudio> audio) => Recording(id, groupId, name, audio, sentences, sectionId, info, words);
+  Recording withInfo(RecordingInfo info) => Recording(id, groupId, name, audio, sentences, sectionId, info, words);
+  Recording withWords(Map<String, RecordingWords> words) => Recording(id, groupId, name, audio, sentences, sectionId, info, words);
 
   /// Number of sentences: the longest sentence or timing list of any language.
   int get sentenceCount => [

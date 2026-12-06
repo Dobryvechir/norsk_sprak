@@ -18,7 +18,11 @@ const _endKeys = ['endMs', 'end_ms'];
 /// start (and optionally end) in the audio. A missing end is set by the server: the next sentence's
 /// start, or the end of the audio.
 class RecordingTexts {
-  const RecordingTexts(this.sentences, this.startMs, this.endMs, [this.language]);
+  const RecordingTexts(this.sentences, this.startMs, this.endMs, [this.language, this.words = const {}]);
+  /// The file's "words" entry (LanguageTutor's JSON): language code → word → (start, end) in
+  /// milliseconds in that language's words audio, a separate file the user chooses for it.
+  final Map<String, Map<String, (int, int)>> words;
+  RecordingTexts withWords(Map<String, Map<String, (int, int)>> words) => RecordingTexts(sentences, startMs, endMs, language, words);
   /// Language code → one text per sentence ('' where an item has none in that language).
   final Map<String, List<String>> sentences;
   final List<int> startMs;
@@ -132,7 +136,34 @@ RecordingTexts parseExportedJson(Map data, String language) {
     if (e.value is! List) throw const RecordingTextsException('textsNotList');
     texts[code] = [for (final t in e.value as List) t == null ? '' : '$t'.trim()];
   }
-  return _timedTexts(texts, main, starts.cast<int>(), [for (var i = 0; i < starts.length; i++) i < ends.length ? ends[i] : null]);
+  return _timedTexts(texts, main, starts.cast<int>(), [for (var i = 0; i < starts.length; i++) i < ends.length ? ends[i] : null])
+    .withWords(_words(data['words']));
+}
+
+/// LanguageTutor's "words": `{"nb": {"abraham": [1436, 1954], ...}, "uk": {...}}` (start and end in
+/// milliseconds in that language's words audio). A language without words is left out.
+Map<String, Map<String, (int, int)>> _words(Object? data) {
+  if (data == null) return const {};
+  if (data is! Map) throw const RecordingTextsException('textsBadWords', {'language': 'words', 'word': ''});
+  final result = <String, Map<String, (int, int)>>{};
+  for (final e in data.entries) {
+    final code = _code('${e.key}');
+    if (!languageNames.containsKey(code)) throw RecordingTextsException('textsUnknownLanguage', {'key': '${e.key}'});
+    final name = languageNames[code]!;
+    if (e.value is! Map) throw RecordingTextsException('textsBadWords', {'language': name, 'word': ''});
+    final timings = <String, (int, int)>{};
+    for (final w in (e.value as Map).entries) {
+      final word = '${w.key}'.trim();
+      final t = w.value;
+      if (word.isEmpty || t is! List || t.length < 2 || t[0] is! num || t[1] is! num
+          || (t[0] as num) < 0 || (t[1] as num) <= (t[0] as num)) {
+        throw RecordingTextsException('textsBadWords', {'language': name, 'word': word});
+      }
+      timings[word] = ((t[0] as num).round(), (t[1] as num).round());
+    }
+    if (timings.isNotEmpty) result[code] = timings;
+  }
+  return result;
 }
 
 /// An ODT document as LanguageTutor makes it: a line "Audio: ..." (ignored) and a table whose header row

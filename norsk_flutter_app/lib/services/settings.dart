@@ -11,9 +11,15 @@ class AppSettings extends ChangeNotifier {
   String uiLanguage = defaultLanguage;
   String audioLanguage = 'nb';
   List<String> textLanguages = const ['nb'];
+  /// The pause the players make after each part they repeat (a sentence, its words, its translation).
+  Duration repeatPause = Duration.zero;
+  /// The pauses that can be chosen, in milliseconds.
+  static const repeatPauses = [0, 500, 1000, 1500, 2000, 3000, 4000, 5000, 10000];
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
+    final pause = prefs.getInt('repeat_pause_ms');
+    repeatPause = Duration(milliseconds: repeatPauses.contains(pause) ? pause! : 0);
     uiLanguage = _valid(prefs.getString('ui_language')) ?? defaultLanguage;
     audioLanguage = _valid(prefs.getString('audio_language')) ?? 'nb';
     final texts = (prefs.getStringList('text_languages') ?? const []).map(_valid).whereType<String>().toSet().toList();
@@ -36,6 +42,11 @@ class AppSettings extends ChangeNotifier {
   Future<void> setAudioLanguage(String code) async {
     audioLanguage = code; notifyListeners();
     await (await SharedPreferences.getInstance()).setString('audio_language', code);
+  }
+
+  Future<void> setRepeatPause(Duration pause) async {
+    repeatPause = pause; notifyListeners();
+    await (await SharedPreferences.getInstance()).setInt('repeat_pause_ms', pause.inMilliseconds);
   }
 
   /// Adds or removes a text language; the last remaining one can't be removed.

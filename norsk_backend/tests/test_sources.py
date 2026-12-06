@@ -281,6 +281,54 @@ def test_recording_with_media_in_a_shared_source(s3, monkeypatch):
     assert repo.get("recordings", rid)["audio"]["nb"]["status"] == "ready"
 
 
+def test_recording_keeps_its_words_audio(s3, monkeypatch):
+    monkeypatch.setattr(recordings, "get_duration", lambda url: 3.0)
+    member, member_h = make_user()
+    group, other = make_group(member, role="uploader"), make_group(member)
+    sid, other_sid = make_source(group)["id"], make_source(other)["id"]
+    upload(member_h, sid, "media/audio/Hei.m4a", b"0123456789")
+    upload(member_h, sid, "media/audio/Ord/nb.m4a", b"0123")
+    upload(member_h, sid, "media/audio/Ord/uk.m4a", b"01234")
+    words = {"nb": {"source_id": sid, "source_key": "media/audio/Ord/nb.m4a", "file_name": "nb.m4a",
+                    "timings": {"hei": [550, 936], "ha": [1436, 1954]}}}
+    body = {"name": "Hei", "language": "nb", "source_id": sid, "source_key": "media/audio/Hei.m4a",
+            "media_kind": "audio", "mode": "manual", "start_ms": [0, 1000],
+            "sentences": {"nb": ["Hei.", "Ha det."]}, "words": words}
+    url = f"/api/groups/{group['id']}/recordings"
+
+    def post(**changes):
+        return client.post(url, headers=member_h, json={**body, **changes})
+
+    # A words audio elsewhere, missing, or with bad timings is refused; so are words without own texts.
+    assert post(words={"nb": {**words["nb"], "source_id": other_sid}}).status_code == 422
+    assert post(words={"nb": {**words["nb"], "source_key": "media/audio/none.m4a"}}).status_code == 422
+    assert post(words={"nb": {**words["nb"], "timings": {"hei": [900, 900]}}}).status_code == 422
+    assert post(words={"xx": words["nb"]}).status_code == 422
+    assert post(mode="ai", start_ms=None, sentences=None).status_code in (403, 422)
+
+    r = post()
+    assert r.status_code == 202
+    rid = r.json()["id"]
+    got = client.get(f"/api/recordings/{rid}", headers=member_h).json()
+    assert got["words"]["nb"] == {"source_id": sid, "source_key": "media/audio/Ord/nb.m4a", "file_name": "nb.m4a",
+                                  "mime_type": "audio/mp4", "size_bytes": 4,
+                                  "timings": {"hei": [550, 936], "ha": [1436, 1954]}}
+    assert got["size_bytes"] >= 10 + 4
+    played = client.get(f"/api/recordings/{rid}/words/nb", headers=member_h)
+    assert played.status_code == 200 and played.content == b"0123"
+    assert client.get(f"/api/recordings/{rid}/words/uk", headers=member_h).status_code == 404
+    stranger, stranger_h = make_user()
+    assert client.get(f"/api/recordings/{rid}/words/nb", headers=stranger_h).status_code in (403, 404)
+
+    # Adding a language adds its words audio and keeps the others.
+    uk = {"source_id": sid, "source_key": "media/audio/Ord/uk.m4a", "timings": {"привіт": [100, 600]}}
+    r = client.put(f"/api/recordings/{rid}/audio/uk", headers=member_h, json={
+        "source_id": sid, "source_key": "media/audio/Hei.m4a", "media_kind": "audio", "mode": "manual",
+        "start_ms": [0, 1000], "sentences": {"uk": ["Привіт.", "Бувай."]}, "words": {"uk": uk}})
+    assert r.status_code == 202
+    assert set(repo.get("recordings", rid)["words"]) == {"nb", "uk"}
+
+
 def test_chat_attachments_in_the_groups_source(s3):
     a, a_h = make_user()
     b, b_h = make_user()

@@ -61,6 +61,8 @@ class _RecordingMediaScreenState extends State<RecordingMediaScreen> {
   Uint8List? textsBytes;
   RecordingTexts? texts;
   String? textsError;
+  /// The words audio chosen for each language of the texts file's "words" (see [wordLanguages]).
+  final wordsMedia = <String, RecordingMedia>{};
   bool busy = false;
   /// Progress (0–1) of saving the media on this device, else null.
   double? saving;
@@ -118,18 +120,44 @@ class _RecordingMediaScreenState extends State<RecordingMediaScreen> {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr(key, args))));
   }
 
-  Future<void> chooseMedia(MediaKind kind) async {
+  /// Lets the user choose a [kind] file in Media of the media source; null when none was chosen.
+  Future<(RecordingMedia, MediaItem)?> _pickMedia(MediaKind kind) async {
     final source = mediaSource;
-    if (source == null) return;
+    if (source == null) return null;
     final item = await Navigator.push<MediaItem>(context, MaterialPageRoute(builder: (_) => MediaListScreen(
       library: MediaLibrary(source), kind: kind, picking: true, pickLabel: 'mediaChoose', pickIcon: Icons.check_circle_outline)));
-    if (item == null || !mounted) return;
+    if (item == null || !mounted) return null;
     // The server knows a shared source by its own id.
     final sourceId = source is SharedSource ? source.shared.id : source.id;
+    return (RecordingMedia(sourceId, item.key, item.fileName, kind == MediaKind.video ? 'video' : 'audio', item.mimeType, item.size), item);
+  }
+
+  Future<void> chooseMedia(MediaKind kind) async {
+    final picked = await _pickMedia(kind);
+    if (picked == null) return;
     setState(() {
-      media = RecordingMedia(sourceId, item.key, item.fileName, kind == MediaKind.video ? 'video' : 'audio', item.mimeType, item.size);
-      if (name.text.trim().isEmpty) name.text = item.name;
+      media = picked.$1;
+      if (name.text.trim().isEmpty) name.text = picked.$2.name;
     });
+  }
+
+  /// The languages whose words audio the texts file has timings for ("words"), each needing its file.
+  List<String> get wordLanguages => orderedLanguages(texts?.words.keys ?? const <String>[]);
+  bool get wordsReady => wordLanguages.every(wordsMedia.containsKey);
+
+  Future<void> chooseWordsAudio(String language) async {
+    final picked = await _pickMedia(MediaKind.audio);
+    if (picked != null) setState(() => wordsMedia[language] = picked.$1);
+  }
+
+  /// The words audio to save with the recording: each chosen file with its word timings.
+  Map<String, RecordingWords> get chosenWords {
+    final t = texts;
+    if (t == null) return const {};
+    return {
+      for (final language in wordLanguages) if (wordsMedia[language] case final m?)
+        language: RecordingWords(m.sourceId, m.sourceKey, t.words[language]!, fileName: m.name, mimeType: m.mimeType, size: m.size),
+    };
   }
 
   void _readTexts() {
@@ -147,6 +175,7 @@ class _RecordingMediaScreenState extends State<RecordingMediaScreen> {
   void _useTextsFile(String fileName, List<int> bytes) => setState(() {
     textsName = fileName; textsBytes = Uint8List.fromList(bytes);
     source = TextsSource.manual;
+    wordsMedia.clear();
     _readTexts();
   });
 
@@ -162,7 +191,7 @@ class _RecordingMediaScreenState extends State<RecordingMediaScreen> {
   }
 
   bool get hasBasics => !busy && media != null && (!isNew || name.text.trim().isNotEmpty);
-  bool get canUseFile => hasBasics && source == TextsSource.manual && texts != null;
+  bool get canUseFile => hasBasics && source == TextsSource.manual && texts != null && wordsReady;
   bool get canSendToAi => hasBasics && source == TextsSource.ai && aiAllowed;
 
   /// The media, fetched from its source for saving on this device.
@@ -175,7 +204,8 @@ class _RecordingMediaScreenState extends State<RecordingMediaScreen> {
     final user = widget.api.user;
     return Recording('$idPrefix-${DateTime.now().microsecondsSinceEpoch}', group?.id ?? '', name.text.trim(),
       {language: RecordingAudio('ready', now, 0, null, t.startMs, t.filledEnds(_noEndMs(t)), null, null, chosen.sourceKey)},
-      t.sentences, null, RecordingInfo(uploaderId: user?.id, author: user?.email.split('@').first, createdAt: now, source: source));
+      t.sentences, null, RecordingInfo(uploaderId: user?.id, author: user?.email.split('@').first, createdAt: now, source: source),
+      chosenWords);
   }
 
   /// "Save only locally": the recording exists only on this device. For a private source, it is also
@@ -207,7 +237,7 @@ class _RecordingMediaScreenState extends State<RecordingMediaScreen> {
     setState(() => busy = true);
     String? id;
     try {
-      id = await widget.api.createRecording(group!.id, name.text.trim(), language, chosen, t);
+      id = await widget.api.createRecording(group!.id, name.text.trim(), language, chosen, t, words: chosenWords);
       setState(() => saving = 0);
       await _saveLocally(await widget.api.recording(id), chosen);
       showMessage('recordingShared');
@@ -243,7 +273,7 @@ class _RecordingMediaScreenState extends State<RecordingMediaScreen> {
     if (chosen == null || recording == null || !(source == TextsSource.ai ? canSendToAi : canUseFile)) return;
     setState(() => busy = true);
     try {
-      await widget.api.setRecordingAudio(recording.id, language, chosen, ownTexts);
+      await widget.api.setRecordingAudio(recording.id, language, chosen, ownTexts, words: ownTexts == null ? const {} : chosenWords);
       showMessage(ownTexts == null ? 'recordingSavedAi' : 'recordingSaved');
       if (mounted) Navigator.pop(context, true);
     } catch (e) { showError(e); }
@@ -362,12 +392,33 @@ class _RecordingMediaScreenState extends State<RecordingMediaScreen> {
         'languages': [for (final l in t.sentences.keys) languageNames[l] ?? l].join(', ')})),
       if (textsError != null) Padding(padding: const EdgeInsets.only(top: 4),
         child: Text(textsError!, style: TextStyle(color: theme.colorScheme.error))),
+      if (t != null && wordLanguages.isNotEmpty) ..._wordsSection(context, t),
       if (countDiffers) Padding(padding: const EdgeInsets.only(top: 4), child: Text(
         context.tr('textsCountDiffers', {'existing': recording!.sentenceCount, 'count': t!.count}),
         style: TextStyle(color: theme.colorScheme.error))),
       if (textsName != null || !isNew) ...[const SizedBox(height: 16), _languageField(context, fileLanguages)],
       if (isNew && !own && shareInfo(context) != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(shareInfo(context)!,
         style: shareAllowed ? theme.textTheme.bodySmall : TextStyle(color: theme.colorScheme.error))),
+    ];
+  }
+
+  /// The texts file has words: per language its words audio, to be chosen in Media.
+  List<Widget> _wordsSection(BuildContext context, RecordingTexts t) {
+    final theme = Theme.of(context);
+    return [
+      Padding(padding: const EdgeInsets.only(top: 16, bottom: 4), child: Text(context.tr('wordsAudio'), style: theme.textTheme.titleSmall)),
+      Text(context.tr('wordsAudioHint'), style: theme.textTheme.bodySmall),
+      const SizedBox(height: 4),
+      for (final language in wordLanguages) Card(child: ListTile(
+        leading: Icon(Icons.record_voice_over, color: wordsMedia.containsKey(language) ? theme.colorScheme.primary : theme.colorScheme.error),
+        title: Text(context.tr('wordsAudioFor', {'language': languageNames[language] ?? language})),
+        subtitle: Text([
+          wordsMedia[language]?.name ?? context.tr('wordsAudioMissing'),
+          context.tr('wordsCount', {'count': t.words[language]!.length}),
+        ].join(' · '), style: wordsMedia.containsKey(language) ? null : TextStyle(color: theme.colorScheme.error)),
+        trailing: OutlinedButton.icon(onPressed: busy || mediaSource == null ? null : () => chooseWordsAudio(language),
+          icon: const Icon(Icons.library_music), label: Text(context.tr('chooseMediaAudio'))),
+      )),
     ];
   }
 
@@ -411,14 +462,24 @@ String formatMegabytes(int bytes) {
 /// Where the user's own recording [id] is kept in a private source.
 String ownRecordingKey(String id) => 'records/$id.json';
 
-/// Saves [recording] on this device with its audio: the file [key] of [source] (of type [mimeType], named [name]).
+/// Saves [recording] on this device with its audio: the file [key] of [source] (of type [mimeType], named
+/// [name]), and its words audio (each in the same source).
 Future<Recording> saveRecordingLocally(OfflineChapters store, FileSource source, Recording recording, String key,
-    String? mimeType, String name, void Function(double) onProgress) => store.saveOwn(recording, onProgress,
-  native: (language, path, progress) async {
-    await source.download(key, path, onProgress: (received, total) { if (total > 0) progress(received / total); });
-    return AudioCache.extensionFor(mimeType, name);
-  },
-  web: (language, progress) async {
-    final bytes = await source.read(key, onProgress: (received, total) { if (total > 0) progress(received / total); });
-    return (bytes, mimeType ?? 'audio/mpeg');
-  });
+    String? mimeType, String name, void Function(double) onProgress) {
+  ProgressCallback report(void Function(double) progress) => (received, total) { if (total > 0) progress(received / total); };
+  return store.saveOwn(recording, onProgress,
+    native: (language, path, progress) async {
+      await source.download(key, path, onProgress: report(progress));
+      return AudioCache.extensionFor(mimeType, name);
+    },
+    web: (language, progress) async => (await source.read(key, onProgress: report(progress)), mimeType ?? 'audio/mpeg'),
+    nativeWords: (language, path, progress) async {
+      final w = recording.words[language]!;
+      await source.download(w.sourceKey, path, onProgress: report(progress));
+      return AudioCache.extensionFor(w.mimeType, w.fileName ?? w.sourceKey);
+    },
+    webWords: (language, progress) async {
+      final w = recording.words[language]!;
+      return (await source.read(w.sourceKey, onProgress: report(progress)), w.mimeType ?? 'audio/mpeg');
+    });
+}

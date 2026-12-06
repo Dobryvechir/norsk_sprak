@@ -186,21 +186,25 @@ class Api {
     ShareAllowance.fromJson(Map<String, dynamic>.from((await get('/api/groups/$groupId/share-allowance')).data as Map));
   /// Creates a recording in [groupId] from [media] (a file in one of the group's shared sources)
   /// spoken in [language], and returns its id: with [texts] those are its sentences (shared at
-  /// once), else it is queued for AI transcription and translation into [translations].
+  /// once), else it is queued for AI transcription and translation into [translations]. [words]: the
+  /// words audio of languages in the texts file, kept with the recording.
   Future<String> createRecording(String groupId, String name, String language, RecordingMedia media, RecordingTexts? texts,
-      {List<String> translations = const []}) async {
+      {List<String> translations = const [], Map<String, RecordingWords> words = const {}}) async {
     final r = await post('/api/groups/$groupId/recordings', data: {'name': name, 'language': language,
-      if (texts == null && translations.isNotEmpty) 'translations': translations, ..._mediaFields(media, texts)});
+      if (texts == null && translations.isNotEmpty) 'translations': translations, ..._mediaFields(media, texts, words)});
     return '${(r.data as Map)['id']}';
   }
   /// Adds the audio in [language] to an existing recording, or replaces it (see [createRecording]).
-  Future<void> setRecordingAudio(String recordingId, String language, RecordingMedia media, RecordingTexts? texts) async {
-    await put('/api/recordings/$recordingId/audio/$language', _mediaFields(media, texts));
+  /// [words] are added to the recording's words audio (replacing those of the same languages).
+  Future<void> setRecordingAudio(String recordingId, String language, RecordingMedia media, RecordingTexts? texts,
+      {Map<String, RecordingWords> words = const {}}) async {
+    await put('/api/recordings/$recordingId/audio/$language', _mediaFields(media, texts, words));
   }
-  Map<String, dynamic> _mediaFields(RecordingMedia media, RecordingTexts? texts) => {
+  Map<String, dynamic> _mediaFields(RecordingMedia media, RecordingTexts? texts, [Map<String, RecordingWords> words = const {}]) => {
     'source_id': media.sourceId, 'source_key': media.sourceKey, 'media_kind': media.kind, 'mime_type': media.mimeType, 'file_name': media.name,
     if (media.size != null) 'size_bytes': media.size,
     'mode': texts == null ? 'ai' : 'manual', ...?texts?.toJson(),
+    if (texts != null && words.isNotEmpty) 'words': {for (final e in words.entries) e.key: e.value.toJson()},
   };
   /// The shared sources of the user's groups (all of them for system admins).
   Future<List<SharedSourceInfo>> mySources() async => [for (final e in (await get('/api/me/sources')).data as List)
@@ -242,6 +246,18 @@ class Api {
     final external = externalAudioUrl(r, language);
     final response = await dio.get<List<int>>(external ?? _audioUrl(r, language),
       options: external == null ? authOptions(responseType: ResponseType.bytes) : Options(responseType: ResponseType.bytes),
+      onReceiveProgress: (received, total) { if (total > 0) onProgress(received / total); });
+    return (Uint8List.fromList(response.data!), response.headers.value('content-type')?.split(';').first.trim());
+  }
+  String _wordsUrl(Recording r, String language) => url('/api/recordings/${r.id}/words/$language');
+  /// Downloads the words audio of [language] (see [RecordingWords]) to [path].
+  Future<void> downloadWords(Recording r, String language, String path, void Function(double) onProgress) async {
+    await dio.download(_wordsUrl(r, language), path, options: authOptions(),
+      onReceiveProgress: (received, total) { if (total > 0) onProgress(received / total); });
+  }
+  /// The words audio of [language] and its media type, fetched into memory (for web).
+  Future<(Uint8List, String?)> wordsBytes(Recording r, String language, void Function(double) onProgress) async {
+    final response = await dio.get<List<int>>(_wordsUrl(r, language), options: authOptions(responseType: ResponseType.bytes),
       onReceiveProgress: (received, total) { if (total > 0) onProgress(received / total); });
     return (Uint8List.fromList(response.data!), response.headers.value('content-type')?.split(';').first.trim());
   }
