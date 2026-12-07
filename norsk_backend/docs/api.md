@@ -160,6 +160,7 @@ there, and measures its duration. Media fields:
 | `end_ms` | manual, optional: same length; a `null` (or missing list) is the next start, or the end of the media |
 | `sentences` | manual: `{language code: [text per sentence]}`, each list as long as `start_ms`; must include `language`. `no` is read as `nb` |
 | `words` | manual, optional: `{language code: {source_id, source_key, file_name?, mime_type?, size_bytes?, timings: {word: [start_ms, end_ms]}}}`, the words audio of each language (a file in one of the group's shared sources, where single words are spoken). Kept in the recording's `words`; adding a language replaces the words audio of the languages given |
+| `word_translations` | manual, optional: `{"<origin>_<translation>": {word: "comma-separated translations"}}` (e.g. `nb_uk`; `no` is read as `nb`), the texts file's own word translations. Words are kept in lower case; empty translations are dropped. Kept in the recording's `word_translations`, where the app prefers them to the origin language's dictionary; adding a language replaces the pairs given |
 
 The app reads the manual texts from LanguageTutor's JSON and ODT exports (its link to the
 audio is ignored), from JSON (`[{"nb": "Hei.", "en": "Hi.", "timeMs": 0, "endMs": 900}, …]`),

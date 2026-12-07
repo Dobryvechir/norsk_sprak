@@ -23,7 +23,8 @@ class WordAudio {
 
 /// What a player needs to read a recording's words: the words audio of the language being played
 /// ([original]) and, when there is one, of the translation language ([translation]), the texts of
-/// both, and the dictionary of the language being played, which gives each word's translation.
+/// both, and the dictionary of the language being played, which gives each word's translation (the
+/// recording's own word translations, when it has them, take priority).
 class StudyWords {
   StudyWords({required this.original, this.translation, this.translationLanguage,
     this.originalTexts = const [], this.translationTexts = const [], this.dictionary});
@@ -84,6 +85,8 @@ class StudyWords {
     }
     WordDictionary? dictionary;
     try { if (await SavedDictionaries.instance.has(language)) dictionary = await SavedDictionaries.instance.load(language); } catch (_) {}
+    final ownTranslations = r.wordTranslationsFrom(language);
+    if (ownTranslations.isNotEmpty) dictionary = (dictionary ?? WordDictionary(const {})).withTranslations(ownTranslations);
     return StudyWords(original: original, translation: translation, translationLanguage: translation == null ? null : tl,
       originalTexts: r.sentences[language] ?? const [], translationTexts: translation == null ? const [] : r.sentences[tl] ?? const [],
       dictionary: dictionary);

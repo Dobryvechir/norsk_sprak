@@ -329,6 +329,42 @@ def test_recording_keeps_its_words_audio(s3, monkeypatch):
     assert set(repo.get("recordings", rid)["words"]) == {"nb", "uk"}
 
 
+def test_recording_keeps_its_word_translations(s3, monkeypatch):
+    monkeypatch.setattr(recordings, "get_duration", lambda url: 3.0)
+    member, member_h = make_user()
+    group = make_group(member, role="uploader")
+    sid = make_source(group)["id"]
+    upload(member_h, sid, "media/audio/Hei.m4a", b"0123456789")
+    body = {"name": "Hei", "language": "nb", "source_id": sid, "source_key": "media/audio/Hei.m4a",
+            "media_kind": "audio", "mode": "manual", "start_ms": [0, 1000],
+            "sentences": {"nb": ["Hei.", "Ha det."]},
+            "word_translations": {"no_uk": {"Hei": " привіт ", "ha": "мати, мати при собі", "det": ""}}}
+    url = f"/api/groups/{group['id']}/recordings"
+
+    def post(**changes):
+        return client.post(url, headers=member_h, json={**body, **changes})
+
+    # Unknown languages, a pair that isn't two languages, or a language into itself are refused.
+    assert post(word_translations={"nb_xx": {"hei": "x"}}).status_code == 422
+    assert post(word_translations={"nb": {"hei": "x"}}).status_code == 422
+    assert post(word_translations={"nb_nb": {"hei": "x"}}).status_code == 422
+
+    r = post()
+    assert r.status_code == 202
+    rid = r.json()["id"]
+    got = client.get(f"/api/recordings/{rid}", headers=member_h).json()
+    # Aliases resolved, words in lower case, empty translations left out.
+    assert got["word_translations"] == {"nb_uk": {"hei": "привіт", "ha": "мати, мати при собі"}}
+
+    # Adding a language adds its pairs and replaces the same ones.
+    r = client.put(f"/api/recordings/{rid}/audio/uk", headers=member_h, json={
+        "source_id": sid, "source_key": "media/audio/Hei.m4a", "media_kind": "audio", "mode": "manual",
+        "start_ms": [0, 1000], "sentences": {"uk": ["Привіт.", "Бувай."]},
+        "word_translations": {"uk_nb": {"привіт": "hei"}}})
+    assert r.status_code == 202
+    assert set(repo.get("recordings", rid)["word_translations"]) == {"nb_uk", "uk_nb"}
+
+
 def test_chat_attachments_in_the_groups_source(s3):
     a, a_h = make_user()
     b, b_h = make_user()

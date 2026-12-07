@@ -107,6 +107,17 @@ void main() {
       expect(odd.single.from, [2]);
       expect(WordDictionary(const {'x': {'or': 'x', 'senses': 'none'}}).lookup('x')!.senses, isEmpty);
     });
+    test("a recording's own word translations take priority over the dictionary's", () {
+      final own = dictionary.withTranslations({'uk': {'Abba': 'батько', 'ukjent': 'невідомий, незнаний'}});
+      final abba = own.lookup('ABBA')!;
+      expect(abba.tr, {'en': 'Abba-en', 'uk': 'батько'}); // other languages still from the dictionary
+      expect(abba.original, 'Abba');
+      expect(own.lookup('ukjent')!.tr, {'uk': 'невідомий, незнаний'}); // not in the dictionary: an entry of its own
+      expect(own.lookup('a-lag')!.tr['uk'], 'команда А');
+      expect(dictionary.lookup('abba')!.tr['uk'], 'Абба-uk'); // the dictionary itself is unchanged
+      expect(dictionary.withTranslations(const {}), same(dictionary));
+      expect(WordDictionary(const {}).withTranslations({'uk': {'hei': 'привіт'}}).analyze('Hei du').first.entry?.tr, {'uk': 'привіт'});
+    });
     test('every part of an entry is read; missing parts are empty', () {
       final full = dictionary.lookup('a-lag')!;
       expect(full.gender, 'nn n1');
@@ -253,6 +264,25 @@ void main() {
       final spans = wordSpans(tester);
       expect(spans.map((s) => s.text).join(), 'tom порожній Abba Abba-en Абба-uk.');
       expect(spans.firstWhere((s) => s.text == ' порожній').style?.color, wordTranslationColors[1]);
+    });
+
+    testWidgets("the chapter's own word translations replace the dictionary's, also without a dictionary", (tester) async {
+      final own = Recording('c2', '', 'K', const {}, chapter.sentences, 's', const RecordingInfo(), const {}, const {
+        'nb_uk': {'abba': 'батько', 'ukjent': 'невідомий'}, 'en_uk': {'line': 'рядок'},
+      });
+      expect(own.wordTranslationsFrom('nb'), {'uk': {'abba': 'батько', 'ukjent': 'невідомий'}});
+      Future<void> showOwn() async {
+        await tester.pumpWidget(MaterialApp(home: ChapterViewScreen(chapter: own)));
+        await tester.pump();
+        await toggle(tester);
+      }
+      await showOwn();
+      expect(wordSpans(tester).map((s) => s.text).join(), 'Abba Abba-en батько, ukjent невідомий A-LAG A team команда А!');
+
+      saved.dictionaries.clear();
+      await tester.pumpWidget(const SizedBox());
+      await showOwn();
+      expect(wordSpans(tester).map((s) => s.text).join(), 'Abba батько, ukjent невідомий A-LAG!');
     });
 
     testWidgets('the toggle stays on from line to line', (tester) async {

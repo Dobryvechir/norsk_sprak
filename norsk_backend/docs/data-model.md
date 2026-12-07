@@ -151,7 +151,10 @@ field except `id`, `text` and `severity` may be `null` (= no limit).
       "file_name": "nb.m4a", "mime_type": "audio/mp4", "size_bytes": 81234,
       "timings": {"abraham": [1436, 1954]}   // word → [start_ms, end_ms] in that file
     }
-  }
+  },
+  "word_translations": {               // optional (from a texts file): "<origin>_<translation>" →
+    "nb_uk": {"advent": "адвент", "akkurat": "саме, якраз, точно"}   // word → its translations
+  }                                    // the app prefers them to the origin language's dictionary
 }
 ```
 

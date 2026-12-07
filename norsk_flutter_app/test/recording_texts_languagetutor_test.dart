@@ -28,6 +28,34 @@ List<int> odt(List<List<String>> rows, {bool repeatedEmptyCell = false}) {
 }
 
 void main() {
+  test("LanguageTutor's JSON gives its word translations: language aliases resolved, words in lower case", () {
+    final data = {
+      'audio': {'nb': {'start_ms': [0, 1500], 'end_ms': [1500, 3000]}},
+      'sentences': {'nb': ['Hei.', 'Ha det.']},
+      'word_translations': {'no_uk': {'Hei': ' привіт ', 'det': 'це, воно', 'ha': ''}, 'nb_cz': <String, String>{}},
+    };
+    final t = parseRecordingTexts('lesson.json', jsonEncode(data), 'nb');
+    expect(t.wordTranslations, {'nb_uk': {'hei': 'привіт', 'det': 'це, воно'}});
+    expect(t.toJson()['word_translations'], t.wordTranslations);
+    expect(parseRecordingTexts('lesson.json', jsonEncode({...data}..remove('word_translations')), 'nb').toJson().containsKey('word_translations'), isFalse);
+
+    expect(() => parseRecordingTexts('lesson.json', jsonEncode({...data, 'word_translations': {'nb_xx': {'a': 'b'}}}), 'nb'), fails('textsUnknownLanguage'));
+    expect(() => parseRecordingTexts('lesson.json', jsonEncode({...data, 'word_translations': {'nb': {'a': 'b'}}}), 'nb'), fails('textsBadWordTranslations'));
+    expect(() => parseRecordingTexts('lesson.json', jsonEncode({...data, 'word_translations': {'nb_uk': {'a': 1}}}), 'nb'), fails('textsBadWordTranslations'));
+    expect(() => parseRecordingTexts('lesson.json', jsonEncode({...data, 'word_translations': []}), 'nb'), fails('textsBadWordTranslations'));
+
+    // A recording keeps them through its JSON.
+    final r = Recording('r', 'g', 'n', const {}, const {}, null, const RecordingInfo(), const {}, t.wordTranslations);
+    expect(Recording.fromJson(r.toJson()).wordTranslations, {'nb_uk': {'hei': 'привіт', 'det': 'це, воно'}});
+  });
+
+  test('the word translations in assets/pr20261206.json are read', () {
+    final file = File('assets/pr20261206.json');
+    if (!file.existsSync()) return;
+    final t = parseRecordingTextsBytes('pr20261206.json', file.readAsBytesSync(), 'nb');
+    expect(t.wordTranslations['nb_uk']?['akkurat'], 'саме, якраз, точно');
+  });
+
   test("LanguageTutor's JSON gives the texts, timings and the audio's language; its URL is ignored", () {
     final t = parseRecordingTexts('lesson.json', jsonEncode({
       'audio': {'nb': {'url': 'https://example.com/a.mp3', 'audio_key': 'lesson', 'start_ms': [0, 1500, 3000], 'end_ms': [1500, 3000, 4200]}},

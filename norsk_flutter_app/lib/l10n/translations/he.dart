@@ -417,6 +417,7 @@ const stringsHe = <String, String>{
   'wordsAudioMissing': 'עדיין לא נבחר',
   'wordsCount': '{count} מילים',
   'textsBadWords': 'זמני המילים עבור {language} אינם תקינים (המילה "{word}").',
+  'textsBadWordTranslations': 'תרגומי המילים עבור {pair} אינם תקינים (המילה "{word}").',
   'textsBadTiming': 'משפט {item}: הזמן שלו אינו תקין או מוקדם מהקודם.',
   'textsUnknownLanguage': '"{key}" אינו קוד שפה מוכר.',
   'textsMissingTimes': 'משפטים בשפת השמע ללא זמן: {count}. סמנו אותם קודם ב-LanguageTutor.',

@@ -63,6 +63,10 @@ class DictionaryEntry {
     description: _texts(j['description']), examples: _texts(j['deepDescription']),
     expressions: [for (final e in _list(j['expression'])) if (e is Map) DictionaryExpression.fromJson(e)],
     senses: [for (final s in _list(j['senses'])) if (s is Map) DictionarySense.fromJson(s)]);
+
+  /// The same entry with [tr] in place of its own translations into those languages.
+  DictionaryEntry withTranslations(Map<String, String> tr) => DictionaryEntry(original, {...this.tr, ...tr}, gender: gender,
+    declination: declination, description: description, examples: examples, expressions: expressions, senses: senses);
 }
 
 Map<String, String> _strings(Object? json) =>
@@ -84,13 +88,24 @@ class SentencePart {
   const SentencePart(this.text, [this.entry]);
 }
 
-/// A parsed dictionary file: words in lower case mapped to their entries.
+/// A parsed dictionary file: words in lower case mapped to their entries. It may carry a recording's own
+/// word translations ([withTranslations]), which take priority over the dictionary's.
 class WordDictionary {
   /// Letters and digits; a hyphen or an apostrophe inside a word belongs to it ("A-laget", "Abde’els").
   static final _word = RegExp(r"[\p{L}\p{M}\p{N}]+(?:[-'’][\p{L}\p{M}\p{N}]+)*", unicode: true);
   final Map<String, dynamic> _entries;
+  /// Translation language → word in lower case → its translations (see [withTranslations]).
+  final Map<String, Map<String, String>> _translations;
   final _parsed = <String, DictionaryEntry?>{};
-  WordDictionary(this._entries);
+  WordDictionary(this._entries, [this._translations = const {}]);
+
+  /// This dictionary with [translations] (translation language → word → its comma-separated translations,
+  /// as Recording.wordTranslationsFrom gives them) in place of its own: a word found there has those
+  /// translations into that language; one that isn't in the dictionary gets an entry with only them.
+  WordDictionary withTranslations(Map<String, Map<String, String>> translations) =>
+    translations.isEmpty ? this : WordDictionary(_entries, {
+      for (final e in translations.entries) e.key: {for (final w in e.value.entries) w.key.trim().toLowerCase(): w.value},
+    });
 
   /// The words of [text], in order (as [analyze] finds them, whether known or not).
   static List<String> wordsIn(String text) => [for (final m in _word.allMatches(text)) m.group(0)!];
@@ -103,7 +118,12 @@ class WordDictionary {
 
   DictionaryEntry? _entry(String key) => _parsed.putIfAbsent(key, () {
     final json = _entries[key];
-    return json is Map ? DictionaryEntry.fromJson(key, json) : null;
+    final entry = json is Map ? DictionaryEntry.fromJson(key, json) : null;
+    final own = {
+      for (final e in _translations.entries) if (e.value[key]?.trim() case final tr? when tr.isNotEmpty) e.key: tr,
+    };
+    if (own.isEmpty) return entry;
+    return entry == null ? DictionaryEntry(key, own) : entry.withTranslations(own);
   });
 
   /// [sentence] cut into pieces that, put together again, give the same sentence.

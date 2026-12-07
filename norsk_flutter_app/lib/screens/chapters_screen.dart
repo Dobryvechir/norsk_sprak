@@ -122,7 +122,8 @@ class _ChapterViewScreenState extends State<ChapterViewScreen> {
 }
 /// Line [index] of a chapter as View and the chapter player show it: "Line x of y", the line in the study
 /// language and, below it, its translations in the other chosen text languages. If that language's dictionary
-/// is saved on this device, a button also toggles the word translation (off at first; it stays as set from line to line).
+/// is saved on this device, or the chapter has its own word translations from it (which take priority over the
+/// dictionary's), a button also toggles the word translation (off at first; it stays as set from line to line).
 class ChapterLine extends StatefulWidget {
   final Recording chapter; final int index, total;
   /// Shown as the study language when the chapter has text in it (the player passes its audio's language).
@@ -143,28 +144,37 @@ class ChapterLine extends StatefulWidget {
   @override State<ChapterLine> createState() => _ChapterLineState();
 }
 class _ChapterLineState extends State<ChapterLine> {
-  /// The language last checked for a saved dictionary, and whether it has one.
+  /// The language last checked for a saved dictionary (and the chapter then shown), and whether it has one.
   String? checked;
-  bool hasDictionary = false, wordsOn = false;
+  String? checkedChapter;
+  bool savedDictionary = false, wordsOn = false;
   WordDictionary? dictionary;
   Object? dictionaryError;
-  /// Called on every build; does something only when the main language has changed.
+  /// The chapter's own word translations from [main] (translation language → word → translations).
+  Map<String, Map<String, String>> ownTranslations(String main) => widget.chapter.wordTranslationsFrom(main);
+  /// Whether there is anything to translate words with: a saved dictionary or the chapter's own translations.
+  bool get hasDictionary => savedDictionary || (checked != null && ownTranslations(checked!).isNotEmpty);
+  /// Called on every build; does something only when the main language or the chapter has changed.
   void checkDictionary(String? main) {
-    if (main == checked) return;
-    checked = main; hasDictionary = false; dictionary = null; dictionaryError = null;
+    if (main == checked && widget.chapter.id == checkedChapter) return;
+    checked = main; checkedChapter = widget.chapter.id; savedDictionary = false; dictionary = null; dictionaryError = null;
     if (main == null) return;
     SavedDictionaries.instance.has(main).catchError((Object _) => false).then((yes) {
       if (!mounted || checked != main) return;
-      setState(() => hasDictionary = yes);
-      if (yes && wordsOn) loadDictionary(main);
+      setState(() => savedDictionary = yes);
+      if (wordsOn && hasDictionary) loadDictionary(main);
     });
   }
+  /// The saved dictionary of [main] (an empty one when there is none) with the chapter's own word translations.
   Future<void> loadDictionary(String main) async {
+    final chapter = widget.chapter.id;
     try {
-      final loaded = await SavedDictionaries.instance.load(main);
-      if (mounted && checked == main) setState(() { dictionary = loaded; dictionaryError = null; });
+      final saved = savedDictionary || await SavedDictionaries.instance.has(main).catchError((Object _) => false);
+      final loaded = (saved ? await SavedDictionaries.instance.load(main) : WordDictionary(const {}))
+        .withTranslations(ownTranslations(main));
+      if (mounted && checked == main && widget.chapter.id == chapter) setState(() { dictionary = loaded; dictionaryError = null; });
     } catch (e) {
-      if (mounted && checked == main) setState(() => dictionaryError = e);
+      if (mounted && checked == main && widget.chapter.id == chapter) setState(() => dictionaryError = e);
     }
   }
   void toggleWords(bool on, String main) {

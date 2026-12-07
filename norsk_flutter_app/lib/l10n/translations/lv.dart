@@ -417,6 +417,7 @@ const stringsLv = <String, String>{
   'wordsAudioMissing': 'Vēl nav izvēlēts',
   'wordsCount': 'Vārdi: {count}',
   'textsBadWords': 'Vārdu laiki valodai {language} nav derīgi (vārds “{word}”).',
+  'textsBadWordTranslations': 'Vārdu tulkojumi pārim {pair} nav derīgi (vārds “{word}”).',
   'textsBadTiming': 'Teikums {item}: tā laiks nav derīgs vai ir agrāks par iepriekšējo.',
   'textsUnknownLanguage': '“{key}” nav zināms valodas kods.',
   'textsMissingTimes': 'Audio valodā {count} teikumiem vēl nav laika. Vispirms atzīmējiet tos LanguageTutor.',

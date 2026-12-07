@@ -417,6 +417,7 @@ const stringsFi = <String, String>{
   'wordsAudioMissing': 'Ei vielä valittu',
   'wordsCount': '{count} sanaa',
   'textsBadWords': 'Kielen {language} sanojen ajoitukset ovat virheelliset (sana ”{word}”).',
+  'textsBadWordTranslations': 'Parin {pair} sanakäännökset ovat virheelliset (sana ”{word}”).',
   'textsBadTiming': 'Lause {item}: sen aika on virheellinen tai aiempi kuin edellisen.',
   'textsUnknownLanguage': '”{key}” ei ole tunnettu kielikoodi.',
   'textsMissingTimes': 'Äänen kielellä {count} lauseelta puuttuu vielä aika. Merkitse ne ensin LanguageTutorissa.',

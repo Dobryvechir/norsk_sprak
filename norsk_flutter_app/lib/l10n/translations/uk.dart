@@ -417,6 +417,7 @@ const stringsUk = <String, String>{
   'wordsAudioMissing': 'Ще не вибрано',
   'wordsCount': 'Слів: {count}',
   'textsBadWords': 'Час слів для мови {language} неправильний (слово «{word}»).',
+  'textsBadWordTranslations': 'Переклади слів для {pair} неправильні (слово «{word}»).',
   'textsBadTiming': 'Речення {item}: його час недійсний або раніший за попередній.',
   'textsUnknownLanguage': '«{key}» — невідомий код мови.',
   'textsMissingTimes': 'Речень мовою аудіо без часу: {count}. Спершу позначте їх у LanguageTutor.',

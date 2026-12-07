@@ -417,6 +417,7 @@ const stringsEl = <String, String>{
   'wordsAudioMissing': 'Δεν έχει επιλεγεί ακόμη',
   'wordsCount': '{count} λέξεις',
   'textsBadWords': 'Οι χρόνοι λέξεων για {language} δεν είναι έγκυροι (λέξη «{word}»).',
+  'textsBadWordTranslations': 'Οι μεταφράσεις λέξεων για {pair} δεν είναι έγκυρες (λέξη «{word}»).',
   'textsBadTiming': 'Πρόταση {item}: ο χρόνος της δεν είναι έγκυρος ή είναι νωρίτερα από τον προηγούμενο.',
   'textsUnknownLanguage': 'Το «{key}» δεν είναι γνωστός κωδικός γλώσσας.',
   'textsMissingTimes': 'Προτάσεις στη γλώσσα του ήχου χωρίς χρόνο: {count}. Σημειώστε τις πρώτα στο LanguageTutor.',

@@ -417,6 +417,7 @@ const stringsEn = <String, String>{
   'wordsAudioMissing': 'Not chosen yet',
   'wordsCount': '{count} words',
   'textsBadWords': 'The word timings for {language} are invalid (word "{word}").',
+  'textsBadWordTranslations': 'The word translations for {pair} are invalid (word "{word}").',
   'textsBadTiming': 'Sentence {item}: its time is invalid or earlier than the one before.',
   'textsUnknownLanguage': '"{key}" is not a known language code.',
   'textsMissingTimes': '{count} sentences in the language of the audio have no time yet. Mark them in LanguageTutor first.',

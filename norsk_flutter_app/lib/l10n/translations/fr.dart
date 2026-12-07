@@ -417,6 +417,7 @@ const stringsFr = <String, String>{
   'wordsAudioMissing': 'Pas encore choisi',
   'wordsCount': '{count} mots',
   'textsBadWords': 'Les temps des mots en {language} ne sont pas valides (mot « {word} »).',
+  'textsBadWordTranslations': 'Les traductions de mots pour {pair} ne sont pas valides (mot « {word} »).',
   'textsBadTiming': 'Phrase {item} : son temps est invalide ou antérieur au précédent.',
   'textsUnknownLanguage': '« {key} » n’est pas un code de langue connu.',
   'textsMissingTimes': '{count} phrases dans la langue de l’audio n’ont pas encore de temps. Marquez-les d’abord dans LanguageTutor.',

@@ -417,6 +417,7 @@ const stringsCs = <String, String>{
   'wordsAudioMissing': 'Zatím nevybráno',
   'wordsCount': 'Slov: {count}',
   'textsBadWords': 'Časy slov pro {language} jsou neplatné (slovo „{word}“).',
+  'textsBadWordTranslations': 'Překlady slov pro {pair} jsou neplatné (slovo „{word}“).',
   'textsBadTiming': 'Věta {item}: její čas je neplatný nebo dřívější než předchozí.',
   'textsUnknownLanguage': '„{key}“ není známý kód jazyka.',
   'textsMissingTimes': 'Vět v jazyce zvuku bez času: {count}. Nejprve je označte v LanguageTutor.',

@@ -417,6 +417,7 @@ const stringsRu = <String, String>{
   'wordsAudioMissing': 'Ещё не выбрано',
   'wordsCount': 'Слов: {count}',
   'textsBadWords': 'Время слов для языка {language} неверно (слово «{word}»).',
+  'textsBadWordTranslations': 'Переводы слов для {pair} неверны (слово «{word}»).',
   'textsBadTiming': 'Предложение {item}: его время недопустимо или раньше предыдущего.',
   'textsUnknownLanguage': '«{key}» — неизвестный код языка.',
   'textsMissingTimes': 'Предложений на языке аудио без времени: {count}. Сначала отметьте их в LanguageTutor.',

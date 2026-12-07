@@ -417,6 +417,7 @@ const stringsNb = <String, String>{
   'wordsAudioMissing': 'Ikke valgt ennå',
   'wordsCount': '{count} ord',
   'textsBadWords': 'Ordtidene for {language} er ugyldige (ordet «{word}»).',
+  'textsBadWordTranslations': 'Ordoversettelsene for {pair} er ugyldige (ordet «{word}»).',
   'textsBadTiming': 'Setning {item}: tiden er ugyldig eller tidligere enn den forrige.',
   'textsUnknownLanguage': '«{key}» er ikke en kjent språkkode.',
   'textsMissingTimes': '{count} setninger på lydens språk har ikke tid ennå. Marker dem i LanguageTutor først.',

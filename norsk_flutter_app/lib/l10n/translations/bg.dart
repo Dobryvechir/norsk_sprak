@@ -417,6 +417,7 @@ const stringsBg = <String, String>{
   'wordsAudioMissing': 'Още не е избрано',
   'wordsCount': 'Думи: {count}',
   'textsBadWords': 'Времената на думите за {language} са невалидни (думата „{word}“).',
+  'textsBadWordTranslations': 'Преводите на думите за {pair} са невалидни (думата „{word}“).',
   'textsBadTiming': 'Изречение {item}: времето му е невалидно или по-ранно от предишното.',
   'textsUnknownLanguage': '„{key}“ не е известен код на език.',
   'textsMissingTimes': 'Изречения на езика на аудиото без време: {count}. Първо ги отбележете в LanguageTutor.',

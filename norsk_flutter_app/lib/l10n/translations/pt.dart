@@ -417,6 +417,7 @@ const stringsPt = <String, String>{
   'wordsAudioMissing': 'Ainda não escolhido',
   'wordsCount': '{count} palavras',
   'textsBadWords': 'Os tempos das palavras em {language} são inválidos (palavra "{word}").',
+  'textsBadWordTranslations': 'As traduções de palavras de {pair} são inválidas (palavra "{word}").',
   'textsBadTiming': 'Frase {item}: o seu tempo é inválido ou anterior ao da frase anterior.',
   'textsUnknownLanguage': '«{key}» não é um código de idioma conhecido.',
   'textsMissingTimes': '{count} frases no idioma do áudio ainda não têm tempo. Marque-as primeiro no LanguageTutor.',

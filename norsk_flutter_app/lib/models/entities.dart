@@ -168,7 +168,11 @@ class Recording {
   final Map<String, List<String>> sentences;
   final RecordingInfo info;
   final Map<String, RecordingWords> words;
-  const Recording(this.id, this.groupId, this.name, this.audio, this.sentences, [this.sectionId, this.info = const RecordingInfo(), this.words = const {}]);
+  /// The texts file's word translations: `"<origin>_<translation>"` (language codes) → word in the origin
+  /// language (lower case) → its comma-separated translations. They take priority over the dictionary.
+  final Map<String, Map<String, String>> wordTranslations;
+  const Recording(this.id, this.groupId, this.name, this.audio, this.sentences, [this.sectionId, this.info = const RecordingInfo(),
+    this.words = const {}, this.wordTranslations = const {}]);
   bool get isChapter => sectionId != null;
   /// Whether every audio has its texts and timings (none queued for AI or failed).
   bool get isReady => audio.values.every((a) => a.status == 'ready');
@@ -178,17 +182,26 @@ class Recording {
     j['sectionId'] as String?,
     RecordingInfo(uploaderId: j['uploader_id'] as String?, author: j['author'] as String?, createdAt: j['created_at'] as String?,
       sizeBytes: (j['size_bytes'] as num?)?.toInt(), source: j['source'] as String?),
-    {for (final e in ((j['words'] as Map?) ?? const {}).entries) '${e.key}': RecordingWords.fromJson(Map<String, dynamic>.from(e.value as Map))});
+    {for (final e in ((j['words'] as Map?) ?? const {}).entries) '${e.key}': RecordingWords.fromJson(Map<String, dynamic>.from(e.value as Map))},
+    {for (final e in ((j['word_translations'] as Map?) ?? const {}).entries) if (e.value is Map)
+      '${e.key}': {for (final w in (e.value as Map).entries) if (w.value != null) '${w.key}'.toLowerCase(): '${w.value}'}});
   /// The same JSON as [Recording.fromJson] reads.
   Map<String, dynamic> toJson() => {'id': id, 'group_id': groupId, 'name': name, if (sectionId != null) 'sectionId': sectionId,
     'audio': {for (final e in audio.entries) e.key: e.value.toJson()}, 'sentences': sentences,
     if (words.isNotEmpty) 'words': {for (final e in words.entries) e.key: e.value.toJson()},
+    if (wordTranslations.isNotEmpty) 'word_translations': wordTranslations,
     if (info.uploaderId != null) 'uploader_id': info.uploaderId, if (info.author != null) 'author': info.author,
     if (info.createdAt != null) 'created_at': info.createdAt, if (info.sizeBytes != null) 'size_bytes': info.sizeBytes,
     if (info.source != null) 'source': info.source};
-  Recording withAudio(Map<String, RecordingAudio> audio) => Recording(id, groupId, name, audio, sentences, sectionId, info, words);
-  Recording withInfo(RecordingInfo info) => Recording(id, groupId, name, audio, sentences, sectionId, info, words);
-  Recording withWords(Map<String, RecordingWords> words) => Recording(id, groupId, name, audio, sentences, sectionId, info, words);
+  Recording withAudio(Map<String, RecordingAudio> audio) => Recording(id, groupId, name, audio, sentences, sectionId, info, words, wordTranslations);
+  Recording withInfo(RecordingInfo info) => Recording(id, groupId, name, audio, sentences, sectionId, info, words, wordTranslations);
+  Recording withWords(Map<String, RecordingWords> words) => Recording(id, groupId, name, audio, sentences, sectionId, info, words, wordTranslations);
+
+  /// The word translations from [origin] into other languages: translation language → word → translations.
+  Map<String, Map<String, String>> wordTranslationsFrom(String origin) => {
+    for (final e in wordTranslations.entries)
+      if (e.key.startsWith('${origin}_') && e.value.isNotEmpty) e.key.substring(origin.length + 1): e.value,
+  };
 
   /// Number of sentences: the longest sentence or timing list of any language.
   int get sentenceCount => [

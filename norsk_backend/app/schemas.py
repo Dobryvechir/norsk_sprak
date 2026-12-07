@@ -180,6 +180,10 @@ class RecordingMediaRequest(BaseModel):
     end_ms: list[int | None] | None = Field(default=None, max_length=MAX_SENTENCES)
     # Mode "manual": language -> its words audio (see WordsAudioRequest).
     words: dict[str, WordsAudioRequest] | None = Field(default=None, max_length=30)
+    # Mode "manual": "<origin>_<translation>" (language codes) -> word in the origin
+    # language -> its comma-separated translations (the texts file's "word_translations").
+    # The app prefers them to the origin language's dictionary.
+    word_translations: dict[str, dict[str, str]] | None = Field(default=None, max_length=500)
 
 
 class NewRecordingRequest(RecordingMediaRequest):

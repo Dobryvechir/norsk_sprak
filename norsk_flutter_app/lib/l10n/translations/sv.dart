@@ -417,6 +417,7 @@ const stringsSv = <String, String>{
   'wordsAudioMissing': 'Inte valt än',
   'wordsCount': '{count} ord',
   'textsBadWords': 'Ordtiderna för {language} är ogiltiga (ordet "{word}").',
+  'textsBadWordTranslations': 'Ordöversättningarna för {pair} är ogiltiga (ordet "{word}").',
   'textsBadTiming': 'Mening {item}: dess tid är ogiltig eller tidigare än den förra.',
   'textsUnknownLanguage': '”{key}” är inte en känd språkkod.',
   'textsMissingTimes': '{count} meningar på ljudets språk har ingen tid än. Markera dem i LanguageTutor först.',

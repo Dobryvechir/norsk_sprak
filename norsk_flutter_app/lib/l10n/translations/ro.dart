@@ -417,6 +417,7 @@ const stringsRo = <String, String>{
   'wordsAudioMissing': 'Încă nu a fost ales',
   'wordsCount': '{count} cuvinte',
   'textsBadWords': 'Sincronizările cuvintelor pentru {language} sunt invalide (cuvântul „{word}”).',
+  'textsBadWordTranslations': 'Traducerile cuvintelor pentru {pair} sunt invalide (cuvântul „{word}”).',
   'textsBadTiming': 'Propoziția {item}: timpul ei este invalid sau mai devreme decât cel anterior.',
   'textsUnknownLanguage': '„{key}” nu este un cod de limbă cunoscut.',
   'textsMissingTimes': '{count} propoziții în limba audio-ului nu au încă timp. Marcați-le mai întâi în LanguageTutor.',

@@ -417,6 +417,7 @@ const stringsPl = <String, String>{
   'wordsAudioMissing': 'Jeszcze nie wybrano',
   'wordsCount': 'Słowa: {count}',
   'textsBadWords': 'Czasy słów dla języka {language} są nieprawidłowe (słowo „{word}”).',
+  'textsBadWordTranslations': 'Tłumaczenia słów dla {pair} są nieprawidłowe (słowo „{word}”).',
   'textsBadTiming': 'Zdanie {item}: jego czas jest nieprawidłowy lub wcześniejszy niż poprzedni.',
   'textsUnknownLanguage': '„{key}” nie jest znanym kodem języka.',
   'textsMissingTimes': 'Zdania w języku dźwięku bez czasu: {count}. Najpierw oznacz je w LanguageTutor.',

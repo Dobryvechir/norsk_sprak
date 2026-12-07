@@ -417,6 +417,7 @@ const stringsEt = <String, String>{
   'wordsAudioMissing': 'Pole veel valitud',
   'wordsCount': '{count} sõna',
   'textsBadWords': 'Keele {language} sõnade ajastused on vigased (sõna „{word}”).',
+  'textsBadWordTranslations': 'Paari {pair} sõnatõlked on vigased (sõna „{word}”).',
   'textsBadTiming': 'Lause {item}: selle aeg on vigane või varasem kui eelmisel.',
   'textsUnknownLanguage': '„{key}” pole tuntud keelekood.',
   'textsMissingTimes': 'Heli keeles on {count} lausel veel aeg puudu. Märkige need esmalt LanguageTutoris.',

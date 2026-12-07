@@ -417,6 +417,7 @@ const stringsLt = <String, String>{
   'wordsAudioMissing': 'Dar nepasirinkta',
   'wordsCount': 'Žodžiai: {count}',
   'textsBadWords': 'Žodžių laikai kalbai {language} netinkami (žodis „{word}“).',
+  'textsBadWordTranslations': 'Žodžių vertimai porai {pair} netinkami (žodis „{word}“).',
   'textsBadTiming': 'Sakinys {item}: jo laikas netinkamas arba ankstesnis už ankstesniojo.',
   'textsUnknownLanguage': '„{key}“ nėra žinomas kalbos kodas.',
   'textsMissingTimes': 'Garso kalba {count} sakiniai dar neturi laiko. Pirmiausia pažymėkite juos LanguageTutor.',

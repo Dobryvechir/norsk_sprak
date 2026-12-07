@@ -18,11 +18,17 @@ const _endKeys = ['endMs', 'end_ms'];
 /// start (and optionally end) in the audio. A missing end is set by the server: the next sentence's
 /// start, or the end of the audio.
 class RecordingTexts {
-  const RecordingTexts(this.sentences, this.startMs, this.endMs, [this.language, this.words = const {}]);
+  const RecordingTexts(this.sentences, this.startMs, this.endMs, [this.language, this.words = const {}, this.wordTranslations = const {}]);
   /// The file's "words" entry (LanguageTutor's JSON): language code → word → (start, end) in
   /// milliseconds in that language's words audio, a separate file the user chooses for it.
   final Map<String, Map<String, (int, int)>> words;
-  RecordingTexts withWords(Map<String, Map<String, (int, int)>> words) => RecordingTexts(sentences, startMs, endMs, language, words);
+  /// The file's "word_translations" (LanguageTutor's JSON): `"<origin>_<translation>"` (language codes) →
+  /// word in the origin language → its comma-separated translations. They take priority over the
+  /// origin language's dictionary.
+  final Map<String, Map<String, String>> wordTranslations;
+  RecordingTexts withWords(Map<String, Map<String, (int, int)>> words) => RecordingTexts(sentences, startMs, endMs, language, words, wordTranslations);
+  RecordingTexts withWordTranslations(Map<String, Map<String, String>> wordTranslations) =>
+    RecordingTexts(sentences, startMs, endMs, language, words, wordTranslations);
   /// Language code → one text per sentence ('' where an item has none in that language).
   final Map<String, List<String>> sentences;
   final List<int> startMs;
@@ -34,7 +40,8 @@ class RecordingTexts {
   List<int> filledEnds(int lastEndMs) => [for (var i = 0; i < count; i++)
     endMs[i] ?? (i + 1 < count && startMs[i + 1] > startMs[i] ? startMs[i + 1] : lastEndMs)];
   /// The fields of the recording requests (mode "manual").
-  Map<String, dynamic> toJson() => {'sentences': sentences, 'start_ms': startMs, 'end_ms': endMs};
+  Map<String, dynamic> toJson() => {'sentences': sentences, 'start_ms': startMs, 'end_ms': endMs,
+    if (wordTranslations.isNotEmpty) 'word_translations': wordTranslations};
 }
 
 /// Why a texts file can't be used: [key] and [args] give the translated message.
@@ -137,7 +144,35 @@ RecordingTexts parseExportedJson(Map data, String language) {
     texts[code] = [for (final t in e.value as List) t == null ? '' : '$t'.trim()];
   }
   return _timedTexts(texts, main, starts.cast<int>(), [for (var i = 0; i < starts.length; i++) i < ends.length ? ends[i] : null])
-    .withWords(_words(data['words']));
+    .withWords(_words(data['words'])).withWordTranslations(_wordTranslations(data['word_translations']));
+}
+
+/// LanguageTutor's "word_translations": `{"nb_uk": {"advent": "адвент", "akkurat": "саме, якраз"}, ...}`.
+/// Language codes as anywhere in the file ("no_cz" → "nb_cs"); words are kept in lower case. A pair
+/// without translations is left out.
+Map<String, Map<String, String>> _wordTranslations(Object? data) {
+  if (data == null) return const {};
+  if (data is! Map) throw const RecordingTextsException('textsBadWordTranslations', {'pair': 'word_translations', 'word': ''});
+  final result = <String, Map<String, String>>{};
+  for (final e in data.entries) {
+    final key = '${e.key}'.trim();
+    final codes = key.split('_');
+    if (codes.length != 2) throw RecordingTextsException('textsBadWordTranslations', {'pair': key, 'word': ''});
+    final from = _code(codes[0]), to = _code(codes[1]);
+    for (final c in [from, to]) {
+      if (!languageNames.containsKey(c)) throw RecordingTextsException('textsUnknownLanguage', {'key': key});
+    }
+    if (e.value is! Map) throw RecordingTextsException('textsBadWordTranslations', {'pair': key, 'word': ''});
+    final pair = result.putIfAbsent('${from}_$to', () => <String, String>{});
+    for (final w in (e.value as Map).entries) {
+      final word = '${w.key}'.trim().toLowerCase();
+      if (word.isEmpty || w.value is! String) throw RecordingTextsException('textsBadWordTranslations', {'pair': key, 'word': word});
+      final tr = (w.value as String).trim();
+      if (tr.isNotEmpty) pair[word] = tr;
+    }
+  }
+  result.removeWhere((_, words) => words.isEmpty);
+  return result;
 }
 
 /// LanguageTutor's "words": `{"nb": {"abraham": [1436, 1954], ...}, "uk": {...}}` (start and end in

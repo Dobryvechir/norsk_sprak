@@ -205,7 +205,7 @@ class _RecordingMediaScreenState extends State<RecordingMediaScreen> {
     return Recording('$idPrefix-${DateTime.now().microsecondsSinceEpoch}', group?.id ?? '', name.text.trim(),
       {language: RecordingAudio('ready', now, 0, null, t.startMs, t.filledEnds(_noEndMs(t)), null, null, chosen.sourceKey)},
       t.sentences, null, RecordingInfo(uploaderId: user?.id, author: user?.email.split('@').first, createdAt: now, source: source),
-      chosenWords);
+      chosenWords, t.wordTranslations);
   }
 
   /// "Save only locally": the recording exists only on this device. For a private source, it is also

@@ -417,6 +417,7 @@ const stringsHu = <String, String>{
   'wordsAudioMissing': 'Még nincs kiválasztva',
   'wordsCount': '{count} szó',
   'textsBadWords': 'A(z) {language} szóidőzítései érvénytelenek („{word}” szó).',
+  'textsBadWordTranslations': 'A(z) {pair} szófordításai érvénytelenek („{word}” szó).',
   'textsBadTiming': '{item}. mondat: az ideje érvénytelen vagy korábbi az előzőnél.',
   'textsUnknownLanguage': '„{key}” nem ismert nyelvkód.',
   'textsMissingTimes': 'A hang nyelvén {count} mondatnak még nincs ideje. Először jelölje meg őket a LanguageTutorban.',
