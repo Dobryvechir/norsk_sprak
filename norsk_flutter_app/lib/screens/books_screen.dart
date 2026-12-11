@@ -60,7 +60,7 @@ class _CatalogScreenState<T extends Book> extends State<CatalogScreen<T>> {
         return Column(children: [
           Expanded(child: result.items.isEmpty ? Center(child: Text(context.tr(widget.emptyKey))) : GridView.builder(
             padding: const EdgeInsets.all(16), itemCount: result.items.length,
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 240, mainAxisExtent: 290, crossAxisSpacing: 12, mainAxisSpacing: 12),
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 240, mainAxisExtent: 320, crossAxisSpacing: 12, mainAxisSpacing: 12),
             itemBuilder: (ctx, i) => BookCard(api: widget.api, book: result.items[i], onTap: () => widget.onOpen(result.items[i])))),
           Pager(page: page, pages: result.pages, onPage: goTo),
         ]);

@@ -54,7 +54,7 @@ void main() {
   testWidgets('a card with every audio language fits its grid cell', (tester) async {
     final book = Book('bible', const {'en': 'A rather long book name that needs two lines'}, 'Some Author',
       languageNames.keys.toList(), const [], '');
-    await tester.pumpWidget(MaterialApp(home: Center(child: SizedBox(width: 160, height: 290,
+    await tester.pumpWidget(MaterialApp(home: Center(child: SizedBox(width: 160, height: 320,
       child: BookCard(api: Api(), book: book)))));
     expect(tester.takeException(), isNull);
     expect(find.text('NB'), findsOneWidget);

@@ -138,7 +138,7 @@ Notes:
 | DELETE | `/api/recordings/{rid}` | author, admin | → `{deleted: true}`. Deletes audio kept in our storage (never files in sources or on Drive). Works even if a file is already missing |
 | POST | `/api/recordings/{rid}/transcribe/{lang}` | uploader | → `202 {status: "pending", id, language}`. Only if that audio is pending/failed, else 409 |
 
-`language` / `lang` is one of `en nb nn uk ru de da sv cs bg pl pt es fr el he it ro hu lt lv et fi`
+`language` / `lang` is one of `en nb nn uk ru de da sv cs bg pl pt es fr el he it ro hu lt lv et fi nl tr`
 (`helpers.LANGUAGES`); anything else gives `422 Unsupported language`. A recording
 only has entries for the languages that were uploaded or written; see
 data-model.md for its shape.

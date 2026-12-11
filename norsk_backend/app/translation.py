@@ -21,6 +21,7 @@ LANGUAGE_NAMES = {
     "bg": "Bulgarian", "pl": "Polish", "pt": "Portuguese", "es": "Spanish", "fr": "French",
     "el": "Greek", "he": "Hebrew", "it": "Italian", "ro": "Romanian", "hu": "Hungarian",
     "lt": "Lithuanian", "lv": "Latvian", "et": "Estonian", "fi": "Finnish",
+    "nl": "Dutch", "tr": "Turkish",
 }
 
 

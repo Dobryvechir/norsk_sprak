@@ -16,12 +16,14 @@ import 'translations/it.dart';
 import 'translations/lt.dart';
 import 'translations/lv.dart';
 import 'translations/nb.dart';
+import 'translations/nl.dart';
 import 'translations/nn.dart';
 import 'translations/pl.dart';
 import 'translations/pt.dart';
 import 'translations/ro.dart';
 import 'translations/ru.dart';
 import 'translations/sv.dart';
+import 'translations/tr.dart';
 import 'translations/uk.dart';
 
 const defaultLanguage = 'en';
@@ -33,6 +35,7 @@ const languageNames = {
   'bg': 'Български', 'pl': 'Polski', 'pt': 'Português', 'es': 'Español',
   'fr': 'Français', 'el': 'Ελληνικά', 'he': 'עברית', 'it': 'Italiano',
   'ro': 'Română', 'hu': 'Magyar', 'lt': 'Lietuvių', 'lv': 'Latviešu', 'et': 'Eesti', 'fi': 'Suomi',
+  'nl': 'Nederlands', 'tr': 'Türkçe',
 };
 
 const translations = <String, Map<String, String>>{
@@ -41,6 +44,7 @@ const translations = <String, Map<String, String>>{
   'bg': stringsBg, 'pl': stringsPl, 'pt': stringsPt, 'es': stringsEs,
   'fr': stringsFr, 'el': stringsEl, 'he': stringsHe, 'it': stringsIt,
   'ro': stringsRo, 'hu': stringsHu, 'lt': stringsLt, 'lv': stringsLv, 'et': stringsEt, 'fi': stringsFi,
+  'nl': stringsNl, 'tr': stringsTr,
 };
 
 /// [codes] in the order of [languageNames], skipping unknown ones.

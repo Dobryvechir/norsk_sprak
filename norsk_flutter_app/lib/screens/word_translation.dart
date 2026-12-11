@@ -12,7 +12,8 @@ const wordTranslationColors = <Color>[
   Color(0xFF303F9F), Color(0xFF6B7000), Color(0xFF00728F), Color(0xFF9C27B0),
   Color(0xFF616161), Color(0xFF880E4F), Color(0xFF0D3C78), Color(0xFF33691E),
   Color(0xFF5E35B1), Color(0xFFBF360C), Color(0xFF37474F), Color(0xFF01579B),
-  Color(0xFFAD1457), Color(0xFF3E6B1F), Color(0xFF4527A0),
+  Color(0xFFAD1457), Color(0xFF3E6B1F), Color(0xFF4527A0), Color(0xFF8D6E00),
+  Color(0xFF006064),
 ];
 
 /// The chosen text languages to translate words of a [main]-language sentence into, each with its color.
