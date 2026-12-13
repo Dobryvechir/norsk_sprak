@@ -21,9 +21,9 @@ from .config import settings
 # each piece stays comfortably below Whisper's 25 MB upload limit.
 CHUNK_SECONDS = 480
 
-# A sentence ends at a word ending in . ! or ? (optionally followed by a closing
-# quote like " ” or »), or when the speaker pauses for longer than this:
-SENTENCE_END_PATTERN = re.compile(r'[.!?]["”»]?$')
+# A sentence ends at a word ending in . ! ? or the Arabic ؟ (optionally followed by a
+# closing quote like " ” or »), or when the speaker pauses for longer than this:
+SENTENCE_END_PATTERN = re.compile(r'[.!?؟]["”»]?$')
 MAX_PAUSE_MS = 1100
 
 # Whisper's code where it differs from ours: Whisper calls Norwegian Bokmål "no".

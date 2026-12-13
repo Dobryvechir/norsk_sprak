@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import '../services/settings.dart';
+import 'translations/ar.dart';
 import 'translations/bg.dart';
 import 'translations/cs.dart';
 import 'translations/da.dart';
@@ -35,7 +36,7 @@ const languageNames = {
   'bg': 'Български', 'pl': 'Polski', 'pt': 'Português', 'es': 'Español',
   'fr': 'Français', 'el': 'Ελληνικά', 'he': 'עברית', 'it': 'Italiano',
   'ro': 'Română', 'hu': 'Magyar', 'lt': 'Lietuvių', 'lv': 'Latviešu', 'et': 'Eesti', 'fi': 'Suomi',
-  'nl': 'Nederlands', 'tr': 'Türkçe',
+  'nl': 'Nederlands', 'tr': 'Türkçe', 'ar': 'العربية',
 };
 
 const translations = <String, Map<String, String>>{
@@ -44,7 +45,7 @@ const translations = <String, Map<String, String>>{
   'bg': stringsBg, 'pl': stringsPl, 'pt': stringsPt, 'es': stringsEs,
   'fr': stringsFr, 'el': stringsEl, 'he': stringsHe, 'it': stringsIt,
   'ro': stringsRo, 'hu': stringsHu, 'lt': stringsLt, 'lv': stringsLv, 'et': stringsEt, 'fi': stringsFi,
-  'nl': stringsNl, 'tr': stringsTr,
+  'nl': stringsNl, 'tr': stringsTr, 'ar': stringsAr,
 };
 
 /// [codes] in the order of [languageNames], skipping unknown ones.

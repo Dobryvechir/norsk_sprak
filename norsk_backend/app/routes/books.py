@@ -44,7 +44,7 @@ SAMPLE_BOOKS = [{
         "bg": "Библия", "pl": "Biblia", "pt": "Bíblia", "es": "Biblia",
         "fr": "Bible", "el": "Αγία Γραφή", "he": "כתבי הקודש", "it": "Bibbia",
         "ro": "Biblia", "hu": "Biblia", "lt": "Biblija", "lv": "Bībele", "et": "Piibel", "fi": "Raamattu",
-        "nl": "Bijbel", "tr": "Kutsal Kitap",
+        "nl": "Bijbel", "tr": "Kutsal Kitap", "ar": "الكتاب المقدس",
     },
     "author": "",
     "audioLanguages": list(LANGUAGES),
@@ -62,7 +62,7 @@ SAMPLE_SECTIONS = [{
         "bg": "Битие", "pl": "Księga Rodzaju", "pt": "Génesis", "es": "Génesis",
         "fr": "Genèse", "el": "Γένεσις", "he": "בראשית", "it": "Genesi",
         "ro": "Geneza", "hu": "1Mózes", "lt": "Pradžios knyga", "lv": "1. Mozus grāmata", "et": "1. Moosese raamat",
-        "fi": "1. Mooseksen kirja", "nl": "Genesis", "tr": "Yaratılış",
+        "fi": "1. Mooseksen kirja", "nl": "Genesis", "tr": "Yaratılış", "ar": "التكوين",
     },
     "author": "",
     "audioLanguages": [],  # no audio yet
@@ -114,6 +114,7 @@ SAMPLE_CHAPTERS = [{
         "fi": ["Alussa loi Jumala taivaan ja maan."],
         "nl": ["In den beginne schiep God den hemel en de aarde."],
         "tr": ["Başlangıçta Tanrı göğü ve yeri yarattı."],
+        "ar": ["في البدء خلق الله السماوات والأرض."],
     },
 }]
 
